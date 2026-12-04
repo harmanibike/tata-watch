@@ -149,7 +149,7 @@ class MainActivity : Activity() {
             val maxCandidate = candidateHistory.maxOrNull() ?: candidate
             val averageCandidate = candidateHistory.average()
             decoded = "Kandidat byte[18]=$candidate (0x%02X), seq=$sequence, counter=$counter, " +
-                "rentang ${candidateHistory.size} paket=$minCandidate-$maxCandidate, rata-rata=%.1f".format(averageCandidate)
+                "rentang ${candidateHistory.size} paket=$minCandidate-$maxCandidate, rata-rata=%.1f".format(candidate, averageCandidate)
         }
         packetLog.add("$time | ${characteristic.uuid} | ${bytes.size} byte(s)\n$hex\n$decoded")
         while (packetLog.size > 100) packetLog.removeAt(0)
