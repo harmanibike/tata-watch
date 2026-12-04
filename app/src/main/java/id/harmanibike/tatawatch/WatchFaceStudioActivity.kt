@@ -108,7 +108,12 @@ class WatchFaceStudioActivity : Activity() {
         section(content, "Foto latar")
         val photoRow = row()
         photoRow.addView(actionButton("Pilih foto") {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {\n                addCategory(Intent.CATEGORY_OPENABLE)\n                type = "image/*"\n                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)\n            }\n            startActivityForResult(pick, photoRequestCode)
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(pick, photoRequestCode)
         }, weighted())
         photoRow.addView(actionButton("Hapus foto") {
             backgroundUri = null
@@ -170,7 +175,23 @@ class WatchFaceStudioActivity : Activity() {
         setContentView(page)
     }
 
-    @Deprecated("Deprecated in Android API; retained for broad device compatibility")\n    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {\n        super.onActivityResult(requestCode, resultCode, data)\n        if (requestCode == photoRequestCode && resultCode == RESULT_OK) {\n            val uri = data?.data ?: return\n            try {\n                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)\n                backgroundUri = uri\n                preview.setPhoto(uri)\n                Toast.makeText(this, "Foto dipasang pada pratinjau.", Toast.LENGTH_SHORT).show()\n            } catch (e: Exception) {\n                Toast.makeText(this, "Foto tidak dapat dibuka: ${e.message}", Toast.LENGTH_LONG).show()\n            }\n        }\n    }\n\n    private fun saveDesign() {
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == photoRequestCode && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                backgroundUri = uri
+                preview.setPhoto(uri)
+                Toast.makeText(this, "Foto dipasang pada pratinjau.", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Foto tidak dapat dibuka: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun saveDesign() {
         prefs.edit()
             .putInt("color", selectedColor)
             .putBoolean("analog", analog)
