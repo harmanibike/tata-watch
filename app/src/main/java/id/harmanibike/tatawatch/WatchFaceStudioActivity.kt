@@ -511,13 +511,13 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
         val top = cy - side / 2f
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                val tx = left + timeX * side
-                val ty = top + timeY * side
-                val dx = left + dateX * side
-                val dy = top + dateY * side
-                val timeDistance = hypot(event.x - tx, event.y - ty)
-                val dateDistance = hypot(event.x - dx, event.y - dy)
-                selectedElement = if (showDate && dateDistance < timeDistance) Element.DATE else Element.TIME
+                val points = mutableListOf<Pair<Element, Float>>()
+                points.add(Pair(Element.TIME, hypot(event.x - (left + timeX * side), event.y - (top + timeY * side))))
+                if (showDate) points.add(Pair(Element.DATE, hypot(event.x - (left + dateX * side), event.y - (top + dateY * side))))
+                if (showBatteryWidget) points.add(Pair(Element.BATTERY, hypot(event.x - (left + batteryX * side), event.y - (top + batteryY * side))))
+                if (showStepsWidget) points.add(Pair(Element.STEPS, hypot(event.x - (left + stepsX * side), event.y - (top + stepsY * side))))
+                if (showHeartWidget) points.add(Pair(Element.HEART, hypot(event.x - (left + heartX * side), event.y - (top + heartY * side))))
+                selectedElement = points.minByOrNull { it.second }?.first ?: Element.TIME
                 dragging = true
                 moveSelected(event.x, event.y, left, top, side)
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -542,10 +542,12 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     private fun moveSelected(x: Float, y: Float, left: Float, top: Float, side: Float) {
         val nx = ((x - left) / side).coerceIn(0.15f, 0.85f)
         val ny = ((y - top) / side).coerceIn(0.2f, 0.8f)
-        if (selectedElement == Element.TIME && !analog) {
-            timeX = nx; timeY = ny
-        } else if (selectedElement == Element.DATE && showDate) {
-            dateX = nx; dateY = ny
+        when (selectedElement) {
+            Element.TIME -> if (!analog) { timeX = nx; timeY = ny }
+            Element.DATE -> if (showDate) { dateX = nx; dateY = ny }
+            Element.BATTERY -> if (showBatteryWidget) { batteryX = nx; batteryY = ny }
+            Element.STEPS -> if (showStepsWidget) { stepsX = nx; stepsY = ny }
+            Element.HEART -> if (showHeartWidget) { heartX = nx; heartY = ny }
         }
         invalidate()
     }
@@ -611,6 +613,31 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
             val y = if (selectedElement == Element.TIME) ty else top + dateY * side
             if (selectedElement == Element.TIME || showDate) drawSelection(canvas, x, y, side)
         }
+        drawWidgets(canvas, left, top, side)
+    }
+
+    private fun drawWidgets(canvas: Canvas, left: Float, top: Float, side: Float) {
+        textPaint.textSize = side * 0.052f
+        textPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        textPaint.color = Color.WHITE
+        if (showBatteryWidget) {
+            val x = left + batteryX * side
+            val y = top + batteryY * side
+            canvas.drawText("BAT --%", x, y, textPaint)
+            if (selectedElement == Element.BATTERY) drawSelection(canvas, x, y, side)
+        }
+        if (showStepsWidget) {
+            val x = left + stepsX * side
+            val y = top + stepsY * side
+            canvas.drawText("STEP --", x, y, textPaint)
+            if (selectedElement == Element.STEPS) drawSelection(canvas, x, y, side)
+        }
+        if (showHeartWidget) {
+            val x = left + heartX * side
+            val y = top + heartY * side
+            canvas.drawText("HR --", x, y, textPaint)
+            if (selectedElement == Element.HEART) drawSelection(canvas, x, y, side)
+        }
     }
 
     private fun drawAnalog(canvas: Canvas, cx: Float, cy: Float, side: Float) {
@@ -648,6 +675,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
                 canvas, faceBounds.left + dateX * side, faceBounds.top + dateY * side, side
             )
         }
+        drawWidgets(canvas, faceBounds.left, faceBounds.top, side)
     }
 
     private fun drawSelection(canvas: Canvas, x: Float, y: Float, side: Float) {
