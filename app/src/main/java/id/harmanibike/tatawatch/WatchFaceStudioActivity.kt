@@ -414,11 +414,11 @@ class WatchFaceStudioActivity : Activity() {
         content.addView(actionButton("Ganti format widget terpilih") {
             widgetFormats[selectedWidget] = ((widgetFormats[selectedWidget] ?: 0) + 1) % 2
             preview.setWidgetFormats(widgetFormats)
-        preview.setWidgetBold(widgetBold)
         })
         content.addView(actionButton("Ubah ketebalan widget terpilih") {
             widgetBold[selectedWidget] = !(widgetBold[selectedWidget] ?: true)
             preview.setWidgetBold(widgetBold)
+            prefs.edit().putBoolean(when (selectedWidget) { WatchPreviewView.Element.BATTERY -> "battery_bold"; WatchPreviewView.Element.STEPS -> "steps_bold"; else -> "heart_bold" }, widgetBold[selectedWidget] ?: true).apply()
             Toast.makeText(this, if (widgetBold[selectedWidget] == true) "Widget tebal" else "Widget normal", Toast.LENGTH_SHORT).show()
         })
         content.addView(actionButton("Ganti font widget terpilih") {
