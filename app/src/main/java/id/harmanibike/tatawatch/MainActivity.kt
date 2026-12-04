@@ -143,13 +143,14 @@ class MainActivity : Activity() {
             candidateHistory.add(candidate)
             while (candidateHistory.size > 30) candidateHistory.removeAt(0)
             val sequence = bytes[7].toInt() and 0xFF
-            val counter = ((bytes[16].toInt() and 0xFF) shl 8) or
-                (bytes[17].toInt() and 0xFF)
+            val counterHigh = bytes[16].toInt() and 0xFF
+            val counterLow = bytes[17].toInt() and 0xFF
             val minCandidate = candidateHistory.minOrNull() ?: candidate
             val maxCandidate = candidateHistory.maxOrNull() ?: candidate
             val averageCandidate = candidateHistory.average()
-            decoded = "Kandidat byte[18]=$candidate (0x%02X), seq=$sequence, counter=$counter, " +
-                "rentang ${candidateHistory.size} paket=$minCandidate-$maxCandidate, rata-rata=%.1f".format(candidate, averageCandidate)
+            decoded = "Kandidat byte[18]=$candidate (0x%02X), seq=$sequence, counterBytes=%02X:%02X, " +
+                "rentang ${candidateHistory.size} paket=$minCandidate-$maxCandidate, rata-rata=%.1f"
+                .format(candidate, counterHigh, counterLow, averageCandidate)
         }
         packetLog.add("$time | ${characteristic.uuid} | ${bytes.size} byte(s)\n$hex\n$decoded")
         while (packetLog.size > 100) packetLog.removeAt(0)
