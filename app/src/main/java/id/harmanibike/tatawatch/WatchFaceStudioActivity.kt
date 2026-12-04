@@ -361,12 +361,11 @@ class WatchFaceStudioActivity : Activity() {
         preview.setShowSeconds(showSeconds)
         preview.setScale(textScale)
         preview.setFont(fonts[selectedFont])
-        preview.setPositions(
-            item.optDouble("time_x", 0.5).toFloat(),
-            item.optDouble("time_y", 0.47).toFloat(),
-            item.optDouble("date_x", 0.5).toFloat(),
-            item.optDouble("date_y", 0.65).toFloat()
-        )
+        val timeX = item.optDouble("time_x", 0.5).toFloat()
+        val timeY = item.optDouble("time_y", 0.47).toFloat()
+        val dateX = item.optDouble("date_x", 0.5).toFloat()
+        val dateY = item.optDouble("date_y", 0.65).toFloat()
+        preview.setPositions(timeX, timeY, dateX, dateY)
         preview.setPhoto(backgroundUri)
         colorLabel.text = "Warna desain dipulihkan"
         sizeLabel.text = "Ukuran: ${(textScale * 100).toInt()}%"
@@ -377,6 +376,10 @@ class WatchFaceStudioActivity : Activity() {
             .putBoolean("seconds", showSeconds)
             .putFloat("scale", textScale)
             .putInt("font", selectedFont)
+            .putFloat("time_x", timeX)
+            .putFloat("time_y", timeY)
+            .putFloat("date_x", dateX)
+            .putFloat("date_y", dateY)
             .putString("photo_uri", backgroundUri?.toString())
             .apply()
     }
