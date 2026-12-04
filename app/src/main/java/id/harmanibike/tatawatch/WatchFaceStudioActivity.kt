@@ -40,6 +40,7 @@ class WatchFaceStudioActivity : Activity() {
     private var dateScale = 1f
     private var dateBold = true
     private var timeBold = false
+    private var timeFormat24 = true
     private var analog = false
     private var showDate = true
     private var showSeconds = false
@@ -73,6 +74,7 @@ class WatchFaceStudioActivity : Activity() {
         dateScale = prefs.getFloat("date_scale", 1f).coerceIn(0.6f, 1.8f)
         dateBold = prefs.getBoolean("date_bold", true)
         timeBold = prefs.getBoolean("time_bold", false)
+        timeFormat24 = prefs.getBoolean("time_format_24", true)
         analog = prefs.getBoolean("analog", false)
         showDate = prefs.getBoolean("date", true)
         showSeconds = prefs.getBoolean("seconds", false)
@@ -123,6 +125,7 @@ class WatchFaceStudioActivity : Activity() {
             setDigitalTextColors(digitalTimeColor, dateTextColor)
             setDateTextStyle(dateScale, dateBold)
             setTimeBold(timeBold)
+            setTimeFormat24(timeFormat24)
             setAnalog(analog)
             setShowDate(showDate)
             setShowSeconds(showSeconds)
@@ -227,6 +230,18 @@ class WatchFaceStudioActivity : Activity() {
             }.apply { setTextColor(color) }, weighted())
         }
         content.addView(dateTextPalette)
+
+        section(content, "Format waktu")
+        content.addView(CheckBox(this).apply {
+            text = "Gunakan format 24 jam"
+            setTextColor(Color.WHITE)
+            isChecked = timeFormat24
+            setOnCheckedChangeListener { _, checked ->
+                timeFormat24 = checked
+                preview.setTimeFormat24(checked)
+                prefs.edit().putBoolean("time_format_24", checked).apply()
+            }
+        })
 
         section(content, "Ketebalan angka jam")
         content.addView(CheckBox(this).apply {
@@ -486,6 +501,7 @@ class WatchFaceStudioActivity : Activity() {
         put("date_scale", dateScale.toDouble())
         put("date_bold", dateBold)
         put("time_bold", timeBold)
+        put("time_format_24", timeFormat24)
         put("analog", analog)
         put("date", showDate)
         put("seconds", showSeconds)
@@ -588,6 +604,7 @@ class WatchFaceStudioActivity : Activity() {
         dateScale = item.optDouble("date_scale", 1.0).toFloat().coerceIn(0.6f, 1.8f)
         dateBold = item.optBoolean("date_bold", true)
         timeBold = item.optBoolean("time_bold", false)
+        timeFormat24 = item.optBoolean("time_format_24", true)
         analog = item.optBoolean("analog", false)
         showDate = item.optBoolean("date", true)
         dateFormat = item.optInt("date_format", 0).coerceIn(0, 2)
@@ -617,6 +634,7 @@ class WatchFaceStudioActivity : Activity() {
         preview.setDigitalTextColors(digitalTimeColor, dateTextColor)
         preview.setDateTextStyle(dateScale, dateBold)
         preview.setTimeBold(timeBold)
+        preview.setTimeFormat24(timeFormat24)
         preview.setAnalog(analog)
         preview.setShowDate(showDate)
         preview.setDateFormat(dateFormat)
@@ -646,6 +664,7 @@ class WatchFaceStudioActivity : Activity() {
             .putFloat("date_scale", dateScale)
             .putBoolean("date_bold", dateBold)
             .putBoolean("time_bold", timeBold)
+            .putBoolean("time_format_24", timeFormat24)
             .putBoolean("analog", analog)
             .putBoolean("date", showDate)
             .putInt("date_format", dateFormat)
@@ -721,6 +740,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     private var dateTextScale = 1f
     private var dateTextBold = true
     private var digitalTimeBold = false
+    private var use24HourTime = true
     private var analog = false
     private var showDate = true
     private var showSeconds = false
@@ -767,6 +787,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     fun setDigitalTextColors(timeColor: Int, dateColor: Int) { digitalTimeTint = timeColor; dateTint = dateColor; invalidate() }
     fun setDateTextStyle(size: Float, bold: Boolean) { dateTextScale = size.coerceIn(0.6f, 1.8f); dateTextBold = bold; invalidate() }
     fun setTimeBold(bold: Boolean) { digitalTimeBold = bold; invalidate() }
+    fun setTimeFormat24(enabled: Boolean) { use24HourTime = enabled; invalidate() }
     fun setAnalog(value: Boolean) { analog = value; invalidate() }
     fun setShowDate(value: Boolean) { showDate = value; invalidate() }
     fun setShowSeconds(value: Boolean) { showSeconds = value; invalidate() }
@@ -905,7 +926,12 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     }
 
     private fun drawDigital(canvas: Canvas, left: Float, top: Float, side: Float) {
-        val timePattern = if (showSeconds) "HH:mm:ss" else "HH:mm"
+        val timePattern = when {
+            use24HourTime && showSeconds -> "HH:mm:ss"
+            use24HourTime -> "HH:mm"
+            showSeconds -> "hh:mm:ss a"
+            else -> "hh:mm a"
+        }
         val time = SimpleDateFormat(timePattern, Locale.getDefault()).format(Date())
         textPaint.color = digitalTimeTint
         textPaint.textSize = side * 0.205f * scale
