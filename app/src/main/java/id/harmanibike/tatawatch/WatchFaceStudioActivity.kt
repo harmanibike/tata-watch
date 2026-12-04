@@ -11,7 +11,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
-import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -23,72 +23,115 @@ import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 
 class WatchFaceStudioActivity : Activity() {
     private lateinit var preview: WatchPreviewView
     private lateinit var colorLabel: TextView
     private lateinit var sizeLabel: TextView
+    private lateinit var positionLabel: TextView
     private var selectedColor = Color.rgb(72, 214, 190)
     private var analog = false
     private var showDate = true
+    private var showSeconds = false
     private var textScale = 1f
+    private var selectedFont = 0
     private var backgroundUri: Uri? = null
     private val prefs by lazy { getSharedPreferences("watch_face_studio", MODE_PRIVATE) }
-
     private val photoRequestCode = 7001
+    private val fonts = listOf("sans-serif-light", "sans-serif", "serif", "monospace")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedColor = prefs.getInt("color", selectedColor)
         analog = prefs.getBoolean("analog", false)
         showDate = prefs.getBoolean("date", true)
+        showSeconds = prefs.getBoolean("seconds", false)
         textScale = prefs.getFloat("scale", 1f)
+        selectedFont = prefs.getInt("font", 0).coerceIn(fonts.indices)
         backgroundUri = prefs.getString("photo_uri", null)?.let { Uri.parse(it) }
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 18, 18, 24)
+            setPadding(dp(16), dp(16), dp(16), dp(22))
             setBackgroundColor(Color.rgb(15, 19, 25))
         }
         val scroll = ScrollView(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val heading = TextView(this).apply {
+        content.addView(TextView(this).apply {
             text = "Watch Face Studio"
             textSize = 25f
             setTextColor(Color.WHITE)
-        }
-        val subtitle = TextView(this).apply {
-            text = "Rancang tampilan sendiri untuk Aolon GT5 Pro"
+        })
+        content.addView(TextView(this).apply {
+            text = "Atur elemen langsung pada pratinjau. Sentuh lalu geser untuk memindahkan."
             textSize = 13f
             setTextColor(Color.LTGRAY)
-            setPadding(0, 4, 0, 14)
-        }
+            setPadding(0, dp(4), 0, dp(12))
+        })
+
         preview = WatchPreviewView(this).apply {
             setAccent(selectedColor)
             setAnalog(analog)
             setShowDate(showDate)
+            setShowSeconds(showSeconds)
             setScale(textScale)
+            setFont(fonts[selectedFont])
+            setPositions(
+                prefs.getFloat("time_x", 0.5f), prefs.getFloat("time_y", 0.47f),
+                prefs.getFloat("date_x", 0.5f), prefs.getFloat("date_y", 0.65f)
+            )
             backgroundUri?.let { setPhoto(it) }
         }
-        content.addView(heading)
-        content.addView(subtitle)
         content.addView(preview, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(310)
-        ).apply { bottomMargin = dp(16) })
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(320)
+        ).apply { bottomMargin = dp(8) })
+        positionLabel = TextView(this).apply {
+            text = "Pilih elemen, lalu geser langsung di pratinjau."
+            textSize = 12f
+            setTextColor(Color.rgb(174, 190, 207))
+            setPadding(0, 0, 0, dp(10))
+        }
+        content.addView(positionLabel)
 
-        section(content, "Gaya tampilan")
+        section(content, "Mode tampilan")
         val styleRow = row()
-        styleRow.addView(actionButton("Digital") { analog = false; preview.setAnalog(false) }, weighted())
-        styleRow.addView(actionButton("Analog") { analog = true; preview.setAnalog(true) }, weighted())
+        styleRow.addView(actionButton("Digital") {
+            analog = false
+            preview.setAnalog(false)
+            positionLabel.text = "Mode digital: jam dan tanggal bisa dipindahkan."
+        }, weighted())
+        styleRow.addView(actionButton("Analog") {
+            analog = true
+            preview.setAnalog(true)
+            positionLabel.text = "Mode analog: tanggal bisa dipindahkan."
+        }, weighted())
         content.addView(styleRow)
+
+        section(content, "Pilih elemen untuk dipindahkan")
+        val elementRow = row()
+        elementRow.addView(actionButton("Jam") {
+            preview.selectElement(WatchPreviewView.Element.TIME)
+            positionLabel.text = "Elemen jam dipilih. Sentuh dan geser angka jam."
+        }, weighted())
+        elementRow.addView(actionButton("Tanggal") {
+            preview.selectElement(WatchPreviewView.Element.DATE)
+            positionLabel.text = "Elemen tanggal dipilih. Sentuh dan geser tanggal."
+        }, weighted())
+        elementRow.addView(actionButton("Atur ulang posisi") {
+            preview.resetPositions()
+            positionLabel.text = "Posisi elemen dikembalikan ke tengah."
+        }, weighted())
+        content.addView(elementRow)
 
         section(content, "Warna aksen")
         colorLabel = TextView(this).apply {
-            text = "Warna dipilih"
+            text = "Warna aksen"
             textSize = 12f
             setTextColor(Color.LTGRAY)
-            setPadding(0, 3, 0, 6)
+            setPadding(0, dp(3), 0, dp(6))
         }
         content.addView(colorLabel)
         val palette = row()
@@ -121,8 +164,8 @@ class WatchFaceStudioActivity : Activity() {
         }, weighted())
         content.addView(photoRow)
 
-        section(content, "Elemen jam")
-        val dateCheck = CheckBox(this).apply {
+        section(content, "Elemen tambahan")
+        content.addView(CheckBox(this).apply {
             text = "Tampilkan tanggal"
             setTextColor(Color.WHITE)
             isChecked = showDate
@@ -131,8 +174,17 @@ class WatchFaceStudioActivity : Activity() {
                 showDate = checked
                 preview.setShowDate(checked)
             }
-        }
-        content.addView(dateCheck)
+        })
+        content.addView(CheckBox(this).apply {
+            text = "Tampilkan detik (digital)"
+            setTextColor(Color.WHITE)
+            isChecked = showSeconds
+            buttonTintList = android.content.res.ColorStateList.valueOf(selectedColor)
+            setOnCheckedChangeListener { _, checked ->
+                showSeconds = checked
+                preview.setShowSeconds(checked)
+            }
+        })
 
         section(content, "Ukuran angka")
         sizeLabel = TextView(this).apply {
@@ -154,20 +206,24 @@ class WatchFaceStudioActivity : Activity() {
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
         })
+        content.addView(actionButton("Ganti jenis font") {
+            selectedFont = (selectedFont + 1) % fonts.size
+            preview.setFont(fonts[selectedFont])
+            Toast.makeText(this, "Font: ${fonts[selectedFont]}", Toast.LENGTH_SHORT).show()
+        })
 
         section(content, "Desain tersimpan")
         content.addView(actionButton("Simpan desain di HP") { saveDesign() })
         content.addView(actionButton("Pulihkan desain tersimpan") { restoreDesign() })
         content.addView(actionButton("Kirim ke jam") {
-            Toast.makeText(this, "Editor dan pratinjau siap. Pengiriman ke Aolon GT5 Pro menunggu format watch face dan perintah Bluetooth yang valid.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Desain lokal siap. Pengiriman ke Aolon GT5 Pro belum tersedia karena format watch face belum diketahui.", Toast.LENGTH_LONG).show()
         })
-        val note = TextView(this).apply {
-            text = "Catatan: perubahan saat ini berlaku pada pratinjau dan desain lokal di HP. Pengiriman ke jam belum diaktifkan karena format watch face Aolon GT5 Pro belum teridentifikasi."
+        content.addView(TextView(this).apply {
+            text = "Perubahan ini tersimpan sebagai desain lokal di HP. Pengiriman ke jam belum diaktifkan sampai format file dan perintah Bluetooth Aolon GT5 Pro diketahui."
             textSize = 12f
             setTextColor(Color.rgb(190, 198, 210))
-            setPadding(4, dp(12), 4, dp(8))
-        }
-        content.addView(note)
+            setPadding(dp(4), dp(12), dp(4), dp(8))
+        })
         content.addView(actionButton("Kembali") { finish() })
 
         scroll.addView(content)
@@ -192,26 +248,41 @@ class WatchFaceStudioActivity : Activity() {
     }
 
     private fun saveDesign() {
+        val pos = preview.getPositions()
         prefs.edit()
             .putInt("color", selectedColor)
             .putBoolean("analog", analog)
             .putBoolean("date", showDate)
+            .putBoolean("seconds", showSeconds)
             .putFloat("scale", textScale)
+            .putInt("font", selectedFont)
+            .putFloat("time_x", pos[0])
+            .putFloat("time_y", pos[1])
+            .putFloat("date_x", pos[2])
+            .putFloat("date_y", pos[3])
             .putString("photo_uri", backgroundUri?.toString())
             .apply()
-        Toast.makeText(this, "Desain disimpan di HP.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Desain dan posisi elemen disimpan di HP.", Toast.LENGTH_SHORT).show()
     }
 
     private fun restoreDesign() {
         selectedColor = prefs.getInt("color", Color.rgb(72, 214, 190))
         analog = prefs.getBoolean("analog", false)
         showDate = prefs.getBoolean("date", true)
+        showSeconds = prefs.getBoolean("seconds", false)
         textScale = prefs.getFloat("scale", 1f)
+        selectedFont = prefs.getInt("font", 0).coerceIn(fonts.indices)
         backgroundUri = prefs.getString("photo_uri", null)?.let { Uri.parse(it) }
         preview.setAccent(selectedColor)
         preview.setAnalog(analog)
         preview.setShowDate(showDate)
+        preview.setShowSeconds(showSeconds)
         preview.setScale(textScale)
+        preview.setFont(fonts[selectedFont])
+        preview.setPositions(
+            prefs.getFloat("time_x", 0.5f), prefs.getFloat("time_y", 0.47f),
+            prefs.getFloat("date_x", 0.5f), prefs.getFloat("date_y", 0.65f)
+        )
         preview.setPhoto(backgroundUri)
         colorLabel.text = "Desain tersimpan dipulihkan"
         sizeLabel.text = "Ukuran: ${(textScale * 100).toInt()}%"
@@ -223,14 +294,14 @@ class WatchFaceStudioActivity : Activity() {
             text = title
             textSize = 16f
             setTextColor(Color.WHITE)
-            setPadding(0, dp(16), 0, dp(7))
+            setPadding(0, dp(15), 0, dp(7))
         })
     }
 
     private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     private fun weighted() = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-        marginEnd = dp(5)
-        bottomMargin = dp(5)
+        marginEnd = dp(4)
+        bottomMargin = dp(4)
     }
     private fun actionButton(label: String, action: () -> Unit) = Button(this).apply {
         text = label
@@ -241,18 +312,28 @@ class WatchFaceStudioActivity : Activity() {
 }
 
 private class WatchPreviewView(context: android.content.Context) : View(context) {
+    enum class Element { TIME, DATE }
+
     private val facePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
     }
     private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var accent = Color.rgb(72, 214, 190)
     private var analog = false
     private var showDate = true
+    private var showSeconds = false
     private var scale = 1f
+    private var font = "sans-serif-light"
     private var photo: Bitmap? = null
+    private var timeX = 0.5f
+    private var timeY = 0.47f
+    private var dateX = 0.5f
+    private var dateY = 0.65f
+    private var selectedElement = Element.TIME
+    private var dragging = false
+    private var faceBounds = RectF()
     private val tickHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -266,7 +347,23 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     fun setAccent(value: Int) { accent = value; invalidate() }
     fun setAnalog(value: Boolean) { analog = value; invalidate() }
     fun setShowDate(value: Boolean) { showDate = value; invalidate() }
+    fun setShowSeconds(value: Boolean) { showSeconds = value; invalidate() }
     fun setScale(value: Float) { scale = value; invalidate() }
+    fun setFont(value: String) { font = value; invalidate() }
+    fun selectElement(value: Element) { selectedElement = value; invalidate() }
+    fun setPositions(tx: Float, ty: Float, dx: Float, dy: Float) {
+        timeX = tx.coerceIn(0.15f, 0.85f)
+        timeY = ty.coerceIn(0.2f, 0.8f)
+        dateX = dx.coerceIn(0.15f, 0.85f)
+        dateY = dy.coerceIn(0.2f, 0.8f)
+        invalidate()
+    }
+    fun getPositions() = floatArrayOf(timeX, timeY, dateX, dateY)
+    fun resetPositions() {
+        timeX = 0.5f; timeY = 0.47f
+        dateX = 0.5f; dateY = 0.65f
+        invalidate()
+    }
     fun setPhoto(uri: Uri?) {
         photo = if (uri == null) null else try {
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
@@ -274,88 +371,162 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
         invalidate()
     }
 
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val side = min(width.toFloat() - dp(12), height.toFloat() - dp(12))
+        if (side <= 0f) return false
+        val cx = width / 2f
+        val cy = height / 2f
+        val left = cx - side / 2f
+        val top = cy - side / 2f
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val tx = left + timeX * side
+                val ty = top + timeY * side
+                val dx = left + dateX * side
+                val dy = top + dateY * side
+                val timeDistance = hypot(event.x - tx, event.y - ty)
+                val dateDistance = hypot(event.x - dx, event.y - dy)
+                selectedElement = if (showDate && dateDistance < timeDistance) Element.DATE else Element.TIME
+                dragging = true
+                moveSelected(event.x, event.y, left, top, side)
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (dragging) {
+                    moveSelected(event.x, event.y, left, top, side)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                performClick()
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun moveSelected(x: Float, y: Float, left: Float, top: Float, side: Float) {
+        val nx = ((x - left) / side).coerceIn(0.15f, 0.85f)
+        val ny = ((y - top) / side).coerceIn(0.2f, 0.8f)
+        if (selectedElement == Element.TIME && !analog) {
+            timeX = nx; timeY = ny
+        } else if (selectedElement == Element.DATE && showDate) {
+            dateX = nx; dateY = ny
+        }
+        invalidate()
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val side = min(width.toFloat() - dp(12), height.toFloat() - dp(12))
         val cx = width / 2f
         val cy = height / 2f
-        val bounds = RectF(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2)
+        faceBounds = RectF(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2)
         facePaint.color = Color.rgb(5, 8, 13)
-        canvas.drawOval(bounds, facePaint)
+        canvas.drawOval(faceBounds, facePaint)
         val save = canvas.save()
-        val clip = Path().apply { addOval(bounds, Path.Direction.CW) }
+        val clip = Path().apply { addOval(faceBounds, Path.Direction.CW) }
         canvas.clipPath(clip)
         photo?.let { bitmap ->
-            val scaleFactor = maxOf(side / bitmap.width, side / bitmap.height)
-            val w = bitmap.width * scaleFactor
-            val h = bitmap.height * scaleFactor
-            val dst = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
-            canvas.drawBitmap(bitmap, null, dst, facePaint)
+            val factor = max(side / bitmap.width, side / bitmap.height)
+            val w = bitmap.width * factor
+            val h = bitmap.height * factor
+            canvas.drawBitmap(bitmap, null, RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), facePaint)
             facePaint.color = 0x66000000
-            canvas.drawRect(bounds, facePaint)
+            canvas.drawRect(faceBounds, facePaint)
         }
         accentPaint.color = accent
         accentPaint.style = Paint.Style.STROKE
-        accentPaint.strokeWidth = dp(2).toFloat()
-        canvas.drawOval(bounds, accentPaint)
+        accentPaint.strokeWidth = dp(2)
+        canvas.drawOval(faceBounds, accentPaint)
         accentPaint.style = Paint.Style.FILL
-
-        if (analog) drawAnalog(canvas, cx, cy, side) else drawDigital(canvas, cx, cy, side)
+        if (analog) drawAnalog(canvas, cx, cy, side) else drawDigital(canvas, faceBounds.left, faceBounds.top, side)
         canvas.restoreToCount(save)
         facePaint.color = Color.rgb(45, 53, 65)
         facePaint.style = Paint.Style.STROKE
-        facePaint.strokeWidth = dp(1).toFloat()
-        canvas.drawOval(bounds, facePaint)
+        facePaint.strokeWidth = dp(1)
+        canvas.drawOval(faceBounds, facePaint)
         facePaint.style = Paint.Style.FILL
         tickHandler.removeCallbacks(tick)
         tickHandler.postDelayed(tick, 1000)
     }
 
-    private fun drawDigital(canvas: Canvas, cx: Float, cy: Float, side: Float) {
-        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    private fun drawDigital(canvas: Canvas, left: Float, top: Float, side: Float) {
+        val timePattern = if (showSeconds) "HH:mm:ss" else "HH:mm"
+        val time = SimpleDateFormat(timePattern, Locale.getDefault()).format(Date())
         textPaint.color = Color.WHITE
         textPaint.textSize = side * 0.205f * scale
-        textPaint.typeface = android.graphics.Typeface.create("sans-serif-light", 0)
-        canvas.drawText(time, cx, cy + side * 0.06f, textPaint)
+        textPaint.typeface = android.graphics.Typeface.create(font, android.graphics.Typeface.NORMAL)
+        val tx = left + timeX * side
+        val ty = top + timeY * side
+        canvas.drawText(time, tx, ty, textPaint)
         if (showDate) {
             textPaint.color = accent
             textPaint.textSize = side * 0.055f
             textPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
             val date = SimpleDateFormat("EEE, dd MMM", Locale.getDefault()).format(Date())
-            canvas.drawText(date, cx, cy + side * 0.18f, textPaint)
+            canvas.drawText(date, left + dateX * side, top + dateY * side, textPaint)
+        }
+        if (selectedElement == Element.TIME || selectedElement == Element.DATE) {
+            val x = if (selectedElement == Element.TIME) tx else left + dateX * side
+            val y = if (selectedElement == Element.TIME) ty else top + dateY * side
+            if (selectedElement == Element.TIME || showDate) drawSelection(canvas, x, y, side)
         }
     }
 
     private fun drawAnalog(canvas: Canvas, cx: Float, cy: Float, side: Float) {
         val radius = side * 0.34f
         accentPaint.style = Paint.Style.STROKE
-        accentPaint.strokeWidth = dp(1).toFloat()
         for (i in 0 until 60) {
             val angle = Math.toRadians(i * 6.0 - 90)
-            val outer = radius
             val inner = radius - if (i % 5 == 0) side * 0.045f else side * 0.018f
-            val p1x = cx + kotlin.math.cos(angle).toFloat() * inner
-            val p1y = cy + kotlin.math.sin(angle).toFloat() * inner
-            val p2x = cx + kotlin.math.cos(angle).toFloat() * outer
-            val p2y = cy + kotlin.math.sin(angle).toFloat() * outer
-            accentPaint.strokeWidth = if (i % 5 == 0) dp(2).toFloat() else dp(1).toFloat()
-            canvas.drawLine(p1x, p1y, p2x, p2y, accentPaint)
+            val x1 = cx + kotlin.math.cos(angle).toFloat() * inner
+            val y1 = cy + kotlin.math.sin(angle).toFloat() * inner
+            val x2 = cx + kotlin.math.cos(angle).toFloat() * radius
+            val y2 = cy + kotlin.math.sin(angle).toFloat() * radius
+            accentPaint.strokeWidth = if (i % 5 == 0) dp(2) else dp(1)
+            canvas.drawLine(x1, y1, x2, y2, accentPaint)
         }
         accentPaint.style = Paint.Style.FILL
         val cal = java.util.Calendar.getInstance()
         val second = cal.get(java.util.Calendar.SECOND)
         val minute = cal.get(java.util.Calendar.MINUTE) + second / 60f
         val hour = cal.get(java.util.Calendar.HOUR) + minute / 60f
-        drawHand(canvas, cx, cy, radius * 0.52f, hour / 12f * 360f, Color.WHITE, dp(4).toFloat())
-        drawHand(canvas, cx, cy, radius * 0.78f, minute / 60f * 360f, Color.WHITE, dp(2).toFloat())
-        drawHand(canvas, cx, cy, radius * 0.86f, second / 60f * 360f, accent, dp(1).toFloat())
+        drawHand(canvas, cx, cy, radius * 0.52f, hour / 12f * 360f, Color.WHITE, dp(4))
+        drawHand(canvas, cx, cy, radius * 0.78f, minute / 60f * 360f, Color.WHITE, dp(2))
+        drawHand(canvas, cx, cy, radius * 0.86f, second / 60f * 360f, accent, dp(1))
         accentPaint.color = accent
-        canvas.drawCircle(cx, cy, dp(4).toFloat(), accentPaint)
+        canvas.drawCircle(cx, cy, dp(4), accentPaint)
         if (showDate) {
             textPaint.color = accent
             textPaint.textSize = side * 0.05f
-            canvas.drawText(SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date()), cx, cy + side * 0.25f, textPaint)
+            textPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            canvas.drawText(
+                SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date()),
+                faceBounds.left + dateX * side, faceBounds.top + dateY * side, textPaint
+            )
+            if (selectedElement == Element.DATE) drawSelection(
+                canvas, faceBounds.left + dateX * side, faceBounds.top + dateY * side, side
+            )
         }
+    }
+
+    private fun drawSelection(canvas: Canvas, x: Float, y: Float, side: Float) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accent
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1)
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(dp(4), dp(3)), 0f)
+        }
+        canvas.drawRoundRect(RectF(x - side * 0.24f, y - side * 0.12f, x + side * 0.24f, y + side * 0.07f), dp(7), dp(7), paint)
     }
 
     private fun drawHand(canvas: Canvas, cx: Float, cy: Float, length: Float, degrees: Float, color: Int, stroke: Float) {
@@ -365,12 +536,8 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
             strokeWidth = stroke
             strokeCap = Paint.Cap.ROUND
         }
-        canvas.drawLine(
-            cx, cy,
-            cx + kotlin.math.cos(angle).toFloat() * length,
-            cy + kotlin.math.sin(angle).toFloat() * length,
-            paint
-        )
+        canvas.drawLine(cx, cy, cx + kotlin.math.cos(angle).toFloat() * length,
+            cy + kotlin.math.sin(angle).toFloat() * length, paint)
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt().toFloat()
