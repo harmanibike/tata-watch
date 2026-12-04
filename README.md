@@ -6,6 +6,8 @@ Aplikasi Android pendamping eksperimental untuk menguji komunikasi BLE dengan Ao
 - Pemindaian perangkat Bluetooth Low Energy.
 - Koneksi GATT ke perangkat yang dipilih.
 - Menampilkan service UUID, characteristic UUID, dan properti characteristic.
+- Tombol diagnostik untuk mengaktifkan NOTIFY pada characteristic Aolon GT5 Pro AE02.
+- Mencatat paket NOTIFY sebagai HEX secara lokal dan menyediakan opsi berbagi log.
 - Belum mengirim perintah vendor atau membaca data kesehatan secara otomatis.
 
 ## Build APK
@@ -22,7 +24,9 @@ Setiap push ke branch `main` menjalankan GitHub Actions. APK Debug tersedia di *
 3. Buka Tata Watch, izinkan akses Bluetooth.
 4. Tekan **Pindai Bluetooth**.
 5. Pilih Aolon GT5 Pro, lalu tunggu daftar GATT tampil.
-6. Kirim screenshot daftar service dan characteristic untuk analisis protokol berikutnya.
+6. Setelah service terbaca, tekan **Aktifkan NOTIFY Aolon (AE02)**.
+7. Jika jam mengirim data, buka **Riwayat paket** untuk melihat HEX atau membagikan log.
+8. Jika AE02 tidak ditemukan atau tidak ada paket, kirim status yang tampil; jangan mengirim WRITE secara manual.
 
 Alamat BLE dapat berubah atau disamarkan oleh sistem. Jangan menganggap alamat yang terlihat selalu tetap.
 
