@@ -35,6 +35,8 @@ class WatchFaceStudioActivity : Activity() {
     private lateinit var sizeLabel: TextView
     private lateinit var positionLabel: TextView
     private var selectedColor = Color.rgb(72, 214, 190)
+    private var digitalTimeColor = Color.WHITE
+    private var dateTextColor = Color.rgb(72, 214, 190)
     private var analog = false
     private var showDate = true
     private var showSeconds = false
@@ -63,6 +65,8 @@ class WatchFaceStudioActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedColor = prefs.getInt("color", selectedColor)
+        digitalTimeColor = prefs.getInt("digital_time_color", Color.WHITE)
+        dateTextColor = prefs.getInt("date_text_color", selectedColor)
         analog = prefs.getBoolean("analog", false)
         showDate = prefs.getBoolean("date", true)
         showSeconds = prefs.getBoolean("seconds", false)
@@ -110,6 +114,7 @@ class WatchFaceStudioActivity : Activity() {
 
         preview = WatchPreviewView(this).apply {
             setAccent(selectedColor)
+            setDigitalTextColors(digitalTimeColor, dateTextColor)
             setAnalog(analog)
             setShowDate(showDate)
             setShowSeconds(showSeconds)
@@ -191,6 +196,29 @@ class WatchFaceStudioActivity : Activity() {
             }.apply { setTextColor(color) }, weighted())
         }
         content.addView(palette)
+
+        section(content, "Warna teks jam dan tanggal")
+        val textColors = listOf(Color.WHITE, Color.rgb(72, 214, 190), Color.rgb(80, 160, 255), Color.rgb(255, 190, 70), Color.rgb(255, 100, 130), Color.rgb(190, 140, 255))
+        content.addView(TextView(this).apply { text = "Warna angka jam digital"; setTextColor(Color.LTGRAY); textSize = 12f })
+        val timeTextPalette = row()
+        textColors.forEach { color ->
+            timeTextPalette.addView(actionButton("●") {
+                digitalTimeColor = color
+                preview.setDigitalTextColors(digitalTimeColor, dateTextColor)
+                prefs.edit().putInt("digital_time_color", digitalTimeColor).apply()
+            }.apply { setTextColor(color) }, weighted())
+        }
+        content.addView(timeTextPalette)
+        content.addView(TextView(this).apply { text = "Warna tanggal"; setTextColor(Color.LTGRAY); textSize = 12f })
+        val dateTextPalette = row()
+        textColors.forEach { color ->
+            dateTextPalette.addView(actionButton("●") {
+                dateTextColor = color
+                preview.setDigitalTextColors(digitalTimeColor, dateTextColor)
+                prefs.edit().putInt("date_text_color", dateTextColor).apply()
+            }.apply { setTextColor(color) }, weighted())
+        }
+        content.addView(dateTextPalette)
 
         section(content, "Foto latar")
         val photoRow = row()
@@ -403,6 +431,8 @@ class WatchFaceStudioActivity : Activity() {
     private fun captureDesign() = org.json.JSONObject().apply {
         val pos = preview.getPositions()
         put("color", selectedColor)
+        put("digital_time_color", digitalTimeColor)
+        put("date_text_color", dateTextColor)
         put("analog", analog)
         put("date", showDate)
         put("seconds", showSeconds)
@@ -500,6 +530,8 @@ class WatchFaceStudioActivity : Activity() {
 
     private fun applyDesign(item: org.json.JSONObject) {
         selectedColor = item.optInt("color", Color.rgb(72, 214, 190))
+        digitalTimeColor = item.optInt("digital_time_color", Color.WHITE)
+        dateTextColor = item.optInt("date_text_color", selectedColor)
         analog = item.optBoolean("analog", false)
         showDate = item.optBoolean("date", true)
         dateFormat = item.optInt("date_format", 0).coerceIn(0, 2)
@@ -526,6 +558,7 @@ class WatchFaceStudioActivity : Activity() {
         widgetFormats[WatchPreviewView.Element.HEART] = item.optInt("heart_format", 0).coerceIn(0, 1)
         backgroundUri = item.optString("photo_uri", "").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
         preview.setAccent(selectedColor)
+        preview.setDigitalTextColors(digitalTimeColor, dateTextColor)
         preview.setAnalog(analog)
         preview.setShowDate(showDate)
         preview.setDateFormat(dateFormat)
@@ -550,6 +583,8 @@ class WatchFaceStudioActivity : Activity() {
         sizeLabel.text = "Ukuran: ${(textScale * 100).toInt()}%"
         prefs.edit()
             .putInt("color", selectedColor)
+            .putInt("digital_time_color", digitalTimeColor)
+            .putInt("date_text_color", dateTextColor)
             .putBoolean("analog", analog)
             .putBoolean("date", showDate)
             .putInt("date_format", dateFormat)
@@ -620,6 +655,8 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     }
     private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var accent = Color.rgb(72, 214, 190)
+    private var digitalTimeTint = Color.WHITE
+    private var dateTint = Color.rgb(72, 214, 190)
     private var analog = false
     private var showDate = true
     private var showSeconds = false
@@ -663,6 +700,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     init { tickHandler.post(tick) }
 
     fun setAccent(value: Int) { accent = value; invalidate() }
+    fun setDigitalTextColors(timeColor: Int, dateColor: Int) { digitalTimeTint = timeColor; dateTint = dateColor; invalidate() }
     fun setAnalog(value: Boolean) { analog = value; invalidate() }
     fun setShowDate(value: Boolean) { showDate = value; invalidate() }
     fun setShowSeconds(value: Boolean) { showSeconds = value; invalidate() }
@@ -803,14 +841,14 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     private fun drawDigital(canvas: Canvas, left: Float, top: Float, side: Float) {
         val timePattern = if (showSeconds) "HH:mm:ss" else "HH:mm"
         val time = SimpleDateFormat(timePattern, Locale.getDefault()).format(Date())
-        textPaint.color = Color.WHITE
+        textPaint.color = digitalTimeTint
         textPaint.textSize = side * 0.205f * scale
         textPaint.typeface = android.graphics.Typeface.create(font, android.graphics.Typeface.NORMAL)
         val tx = left + timeX * side
         val ty = top + timeY * side
         canvas.drawText(time, tx, ty, textPaint)
         if (showDate) {
-            textPaint.color = accent
+            textPaint.color = dateTint
             textPaint.textSize = side * 0.055f
             textPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
             val date = SimpleDateFormat(datePattern(), Locale.getDefault()).format(Date())
@@ -878,7 +916,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
         accentPaint.color = accent
         canvas.drawCircle(cx, cy, dp(4), accentPaint)
         if (showDate) {
-            textPaint.color = accent
+            textPaint.color = dateTint
             textPaint.textSize = side * 0.05f
             textPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
             canvas.drawText(
