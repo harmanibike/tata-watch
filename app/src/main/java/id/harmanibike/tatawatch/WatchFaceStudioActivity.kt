@@ -38,6 +38,9 @@ class WatchFaceStudioActivity : Activity() {
     private var analog = false
     private var showDate = true
     private var showSeconds = false
+    private var showBatteryWidget = true
+    private var showStepsWidget = false
+    private var showHeartWidget = false
     private var textScale = 1f
     private var selectedFont = 0
     private var backgroundUri: Uri? = null
@@ -51,6 +54,9 @@ class WatchFaceStudioActivity : Activity() {
         analog = prefs.getBoolean("analog", false)
         showDate = prefs.getBoolean("date", true)
         showSeconds = prefs.getBoolean("seconds", false)
+        showBatteryWidget = prefs.getBoolean("widget_battery", true)
+        showStepsWidget = prefs.getBoolean("widget_steps", false)
+        showHeartWidget = prefs.getBoolean("widget_heart", false)
         textScale = prefs.getFloat("scale", 1f)
         selectedFont = prefs.getInt("font", 0).coerceIn(fonts.indices)
         backgroundUri = prefs.getString("photo_uri", null)?.let { Uri.parse(it) }
@@ -79,6 +85,7 @@ class WatchFaceStudioActivity : Activity() {
             setAnalog(analog)
             setShowDate(showDate)
             setShowSeconds(showSeconds)
+            setWidgets(showBatteryWidget, showStepsWidget, showHeartWidget)
             setScale(textScale)
             setFont(fonts[selectedFont])
             setPositions(
@@ -188,6 +195,15 @@ class WatchFaceStudioActivity : Activity() {
             }
         })
 
+        section(content, "Widget pada tampilan jam")
+        content.addView(CheckBox(this).apply { text = "Baterai (data menunggu koneksi jam)"; setTextColor(Color.WHITE); isChecked = showBatteryWidget; setOnCheckedChangeListener { _, v -> showBatteryWidget = v; preview.setWidgets(showBatteryWidget, showStepsWidget, showHeartWidget) } })
+        content.addView(CheckBox(this).apply { text = "Langkah (data belum tersedia)"; setTextColor(Color.WHITE); isChecked = showStepsWidget; setOnCheckedChangeListener { _, v -> showStepsWidget = v; preview.setWidgets(showBatteryWidget, showStepsWidget, showHeartWidget) } })
+        content.addView(CheckBox(this).apply { text = "Detak jantung (data belum tersedia)"; setTextColor(Color.WHITE); isChecked = showHeartWidget; setOnCheckedChangeListener { _, v -> showHeartWidget = v; preview.setWidgets(showBatteryWidget, showStepsWidget, showHeartWidget) } })
+        val widgetRow = row()
+        widgetRow.addView(actionButton("Baterai") { preview.selectElement(WatchPreviewView.Element.BATTERY); positionLabel.text = "Geser widget baterai pada pratinjau." }, weighted())
+        widgetRow.addView(actionButton("Langkah") { preview.selectElement(WatchPreviewView.Element.STEPS); positionLabel.text = "Geser widget langkah pada pratinjau." }, weighted())
+        widgetRow.addView(actionButton("Detak") { preview.selectElement(WatchPreviewView.Element.HEART); positionLabel.text = "Geser widget detak pada pratinjau." }, weighted())
+        content.addView(widgetRow)
         section(content, "Ukuran angka")
         sizeLabel = TextView(this).apply {
             text = "Ukuran: ${(textScale * 100).toInt()}%"
@@ -281,6 +297,9 @@ class WatchFaceStudioActivity : Activity() {
         put("analog", analog)
         put("date", showDate)
         put("seconds", showSeconds)
+        put("widget_battery", showBatteryWidget)
+        put("widget_steps", showStepsWidget)
+        put("widget_heart", showHeartWidget)
         put("scale", textScale.toDouble())
         put("font", selectedFont)
         put("time_x", pos[0].toDouble())
@@ -352,6 +371,9 @@ class WatchFaceStudioActivity : Activity() {
         analog = item.optBoolean("analog", false)
         showDate = item.optBoolean("date", true)
         showSeconds = item.optBoolean("seconds", false)
+        showBatteryWidget = item.optBoolean("widget_battery", true)
+        showStepsWidget = item.optBoolean("widget_steps", false)
+        showHeartWidget = item.optBoolean("widget_heart", false)
         textScale = item.optDouble("scale", 1.0).toFloat().coerceIn(0.7f, 1.5f)
         selectedFont = item.optInt("font", 0).coerceIn(fonts.indices)
         backgroundUri = item.optString("photo_uri", "").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
@@ -359,6 +381,7 @@ class WatchFaceStudioActivity : Activity() {
         preview.setAnalog(analog)
         preview.setShowDate(showDate)
         preview.setShowSeconds(showSeconds)
+        preview.setWidgets(showBatteryWidget, showStepsWidget, showHeartWidget)
         preview.setScale(textScale)
         preview.setFont(fonts[selectedFont])
         val timeX = item.optDouble("time_x", 0.5).toFloat()
@@ -374,6 +397,9 @@ class WatchFaceStudioActivity : Activity() {
             .putBoolean("analog", analog)
             .putBoolean("date", showDate)
             .putBoolean("seconds", showSeconds)
+            .putBoolean("widget_battery", showBatteryWidget)
+            .putBoolean("widget_steps", showStepsWidget)
+            .putBoolean("widget_heart", showHeartWidget)
             .putFloat("scale", textScale)
             .putInt("font", selectedFont)
             .putFloat("time_x", timeX)
@@ -407,7 +433,7 @@ class WatchFaceStudioActivity : Activity() {
 }
 
 private class WatchPreviewView(context: android.content.Context) : View(context) {
-    enum class Element { TIME, DATE }
+    enum class Element { TIME, DATE, BATTERY, STEPS, HEART }
 
     private val facePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -419,6 +445,15 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     private var analog = false
     private var showDate = true
     private var showSeconds = false
+    private var showBatteryWidget = true
+    private var showStepsWidget = false
+    private var showHeartWidget = false
+    private var batteryX = 0.5f
+    private var batteryY = 0.78f
+    private var stepsX = 0.28f
+    private var stepsY = 0.72f
+    private var heartX = 0.72f
+    private var heartY = 0.72f
     private var scale = 1f
     private var font = "sans-serif-light"
     private var photo: Bitmap? = null
@@ -443,6 +478,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     fun setAnalog(value: Boolean) { analog = value; invalidate() }
     fun setShowDate(value: Boolean) { showDate = value; invalidate() }
     fun setShowSeconds(value: Boolean) { showSeconds = value; invalidate() }
+    fun setWidgets(battery: Boolean, steps: Boolean, heart: Boolean) { showBatteryWidget = battery; showStepsWidget = steps; showHeartWidget = heart; invalidate() }
     fun setScale(value: Float) { scale = value; invalidate() }
     fun setFont(value: String) { font = value; invalidate() }
     fun selectElement(value: Element) { selectedElement = value; invalidate() }
