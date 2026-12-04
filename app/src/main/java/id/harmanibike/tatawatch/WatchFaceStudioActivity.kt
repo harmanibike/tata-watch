@@ -387,11 +387,69 @@ class WatchFaceStudioActivity : Activity() {
         widgetRow.addView(actionButton("Detak") { preview.selectElement(WatchPreviewView.Element.HEART); positionLabel.text = "Geser widget detak pada pratinjau." }, weighted())
         content.addView(widgetRow)
         section(content, "Tampilan tiap widget")
+        fun selectedWidgetPosition(): Pair<Float, Float> {
+            val p = preview.getWidgetPositions()
+            val index = when (selectedWidget) {
+                WatchPreviewView.Element.BATTERY -> 0
+                WatchPreviewView.Element.STEPS -> 2
+                else -> 4
+            }
+            return p[index] to p[index + 1]
+        }
+        fun setSelectedWidgetPosition(horizontal: Boolean, progress: Int) {
+            val p = preview.getWidgetPositions()
+            val index = when (selectedWidget) {
+                WatchPreviewView.Element.BATTERY -> 0
+                WatchPreviewView.Element.STEPS -> 2
+                else -> 4
+            }
+            val value = if (horizontal) 0.15f + progress / 100f * 0.70f else 0.20f + progress / 100f * 0.65f
+            p[index + if (horizontal) 0 else 1] = value
+            preview.setWidgetPositions(p[0], p[1], p[2], p[3], p[4], p[5])
+            val keys = when (selectedWidget) {
+                WatchPreviewView.Element.BATTERY -> Pair("battery_x", "battery_y")
+                WatchPreviewView.Element.STEPS -> Pair("steps_x", "steps_y")
+                else -> Pair("heart_x", "heart_y")
+            }
+            prefs.edit().putFloat(if (horizontal) keys.first else keys.second, value).apply()
+        }
+        val widgetXBar = SeekBar(this).apply {
+            max = 100
+            progress = (((selectedWidgetPosition().first - 0.15f) / 0.70f) * 100).toInt().coerceIn(0, 100)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) setSelectedWidgetPosition(true, progress)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        val widgetYBar = SeekBar(this).apply {
+            max = 100
+            progress = (((selectedWidgetPosition().second - 0.20f) / 0.65f) * 100).toInt().coerceIn(0, 100)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) setSelectedWidgetPosition(false, progress)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        fun syncSelectedWidgetControls() {
+            widgetSizeBar.progress = (((widgetScale[selectedWidget] ?: 1f) - 0.7f) / 0.8f * 100).toInt().coerceIn(0, 100)
+            val pos = selectedWidgetPosition()
+            widgetXBar.progress = (((pos.first - 0.15f) / 0.70f) * 100).toInt().coerceIn(0, 100)
+            widgetYBar.progress = (((pos.second - 0.20f) / 0.65f) * 100).toInt().coerceIn(0, 100)
+        }
         val chooseWidgetRow = row()
-        chooseWidgetRow.addView(actionButton("Baterai") { selectedWidget = WatchPreviewView.Element.BATTERY; preview.selectElement(selectedWidget); widgetSizeBar.progress = (((widgetScale[selectedWidget] ?: 1f) - 0.7f) / 0.8f * 100).toInt().coerceIn(0, 100) }, weighted())
-        chooseWidgetRow.addView(actionButton("Langkah") { selectedWidget = WatchPreviewView.Element.STEPS; preview.selectElement(selectedWidget); widgetSizeBar.progress = (((widgetScale[selectedWidget] ?: 1f) - 0.7f) / 0.8f * 100).toInt().coerceIn(0, 100) }, weighted())
-        chooseWidgetRow.addView(actionButton("Detak") { selectedWidget = WatchPreviewView.Element.HEART; preview.selectElement(selectedWidget); widgetSizeBar.progress = (((widgetScale[selectedWidget] ?: 1f) - 0.7f) / 0.8f * 100).toInt().coerceIn(0, 100) }, weighted())
+        chooseWidgetRow.addView(actionButton("Baterai") { selectedWidget = WatchPreviewView.Element.BATTERY; preview.selectElement(selectedWidget); syncSelectedWidgetControls() }, weighted())
+        chooseWidgetRow.addView(actionButton("Langkah") { selectedWidget = WatchPreviewView.Element.STEPS; preview.selectElement(selectedWidget); syncSelectedWidgetControls() }, weighted())
+        chooseWidgetRow.addView(actionButton("Detak") { selectedWidget = WatchPreviewView.Element.HEART; preview.selectElement(selectedWidget); syncSelectedWidgetControls() }, weighted())
         content.addView(chooseWidgetRow)
+        content.addView(TextView(this).apply { text = "Posisi horizontal widget terpilih"; setTextColor(Color.LTGRAY); textSize = 12f })
+        content.addView(widgetXBar)
+        content.addView(TextView(this).apply { text = "Posisi vertikal widget terpilih"; setTextColor(Color.LTGRAY); textSize = 12f })
+        content.addView(widgetYBar)
         content.addView(TextView(this).apply { text = "Ukuran widget terpilih"; setTextColor(Color.LTGRAY); textSize = 12f })
         widgetSizeBar = SeekBar(this).apply {
             max = 100
