@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private val scanDurationMs = 15_000L
     private val permissionRequest = 41
     private val cccdUuid = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    private val aolonNotifyUuid = UUID.fromString("0000ae02-0000-1000-8000-00805f9b34fb")
 
     private val scanner get() = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager)
         .adapter?.bluetoothLeScanner
@@ -122,6 +123,10 @@ class MainActivity : Activity() {
         })
         root.addView(actions)
         root.addView(logActions)
+        root.addView(Button(this).apply {
+            text = "Aktifkan NOTIFY Aolon (AE02)"
+            setOnClickListener { enableAolonNotify() }
+        })
         root.addView(hint)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
@@ -367,6 +372,22 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             updateStatus("READ gagal: ${e.message}")
         }
+    }
+
+    private fun enableAolonNotify() {
+        val current = gatt
+        if (current == null) {
+            updateStatus("Hubungkan Aolon GT5 Pro terlebih dahulu.")
+            return
+        }
+        val characteristic = current.getService(UUID.fromString("0000ae00-0000-1000-8000-00805f9b34fb"))
+            ?.getCharacteristic(aolonNotifyUuid)
+        if (characteristic == null) {
+            updateStatus("Characteristic AE02 tidak ditemukan. Pastikan jam terhubung dan layanan GATT sudah terbaca.")
+            return
+        }
+        updateStatus("Menyiapkan NOTIFY AE02…")
+        enableNotifications(characteristic)
     }
 
     private fun enableNotifications(characteristic: BluetoothGattCharacteristic) {
