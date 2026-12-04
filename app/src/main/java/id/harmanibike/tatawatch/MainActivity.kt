@@ -125,12 +125,36 @@ class MainActivity : Activity() {
 
     private fun updateStatus(message: String) { status.text = message }
 
+    private var lastSensorCandidate: Int? = null
+    private val candidateHistory = mutableListOf<Int>()
+
     private fun recordPacket(characteristic: BluetoothGattCharacteristic, bytes: ByteArray) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         val hex = bytes.joinToString(" ") { "%02X".format(it) }
-        packetLog.add("$time | ${characteristic.uuid} | ${bytes.size} byte(s)\n$hex")
+        val isAolonFrame = bytes.size == 21 &&
+            bytes[0] == 0xFE.toByte() && bytes[1] == 0xDC.toByte() &&
+            bytes[2] == 0xBA.toByte() && bytes[20] == 0xEF.toByte()
+        var decoded = "Format belum dikenali"
+        if (isAolonFrame) {
+            // Byte index 18 changes in the supplied capture and is only a candidate
+            // sensor value; do not label it as BPM until compared with the watch display.
+            val candidate = bytes[18].toInt() and 0xFF
+            lastSensorCandidate = candidate
+            candidateHistory.add(candidate)
+            while (candidateHistory.size > 30) candidateHistory.removeAt(0)
+            val sequence = bytes[7].toInt() and 0xFF
+            val counter = ((bytes[16].toInt() and 0xFF) shl 8) or
+                (bytes[17].toInt() and 0xFF)
+            decoded = "Kandidat byte[18]=$candidate (0x%02X), seq=$sequence, counter=$counter"
+                .format(candidate)
+        }
+        packetLog.add("$time | ${characteristic.uuid} | ${bytes.size} byte(s)\n$hex\n$decoded")
         while (packetLog.size > 100) packetLog.removeAt(0)
-        updateStatus("NOTIFY diterima: ${bytes.size} byte • total ${packetLog.size} paket. Buka Riwayat paket untuk melihat HEX.")
+        updateStatus(if (isAolonFrame) {
+            "Paket Aolon dikenali • kandidat sensor: $lastSensorCandidate (belum dipastikan BPM) • ${packetLog.size} paket tersimpan."
+        } else {
+            "NOTIFY diterima: ${bytes.size} byte • format belum dikenali • ${packetLog.size} paket."
+        })
     }
 
     private fun showPacketLog() {
