@@ -116,6 +116,10 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { addView(results) }
         root.addView(title)
         root.addView(status)
+        root.addView(Button(this).apply {
+            text = "Watch Face Studio • Buat tampilan sendiri"
+            setOnClickListener { startActivity(Intent(this@MainActivity, WatchFaceStudioActivity::class.java)) }
+        })
         root.addView(actions)
         root.addView(logActions)
         root.addView(hint)
