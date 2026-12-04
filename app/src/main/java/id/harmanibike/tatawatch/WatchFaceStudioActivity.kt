@@ -92,6 +92,11 @@ class WatchFaceStudioActivity : Activity() {
                 prefs.getFloat("time_x", 0.5f), prefs.getFloat("time_y", 0.47f),
                 prefs.getFloat("date_x", 0.5f), prefs.getFloat("date_y", 0.65f)
             )
+            setWidgetPositions(
+                prefs.getFloat("battery_x", 0.5f), prefs.getFloat("battery_y", 0.78f),
+                prefs.getFloat("steps_x", 0.28f), prefs.getFloat("steps_y", 0.72f),
+                prefs.getFloat("heart_x", 0.72f), prefs.getFloat("heart_y", 0.72f)
+            )
             backgroundUri?.let { setPhoto(it) }
         }
         content.addView(preview, LinearLayout.LayoutParams(
@@ -306,6 +311,13 @@ class WatchFaceStudioActivity : Activity() {
         put("time_y", pos[1].toDouble())
         put("date_x", pos[2].toDouble())
         put("date_y", pos[3].toDouble())
+        val widgetPos = preview.getWidgetPositions()
+        put("battery_x", widgetPos[0].toDouble())
+        put("battery_y", widgetPos[1].toDouble())
+        put("steps_x", widgetPos[2].toDouble())
+        put("steps_y", widgetPos[3].toDouble())
+        put("heart_x", widgetPos[4].toDouble())
+        put("heart_y", widgetPos[5].toDouble())
         put("photo_uri", backgroundUri?.toString() ?: "")
     }
 
@@ -389,6 +401,11 @@ class WatchFaceStudioActivity : Activity() {
         val dateX = item.optDouble("date_x", 0.5).toFloat()
         val dateY = item.optDouble("date_y", 0.65).toFloat()
         preview.setPositions(timeX, timeY, dateX, dateY)
+        preview.setWidgetPositions(
+            item.optDouble("battery_x", 0.5).toFloat(), item.optDouble("battery_y", 0.78).toFloat(),
+            item.optDouble("steps_x", 0.28).toFloat(), item.optDouble("steps_y", 0.72).toFloat(),
+            item.optDouble("heart_x", 0.72).toFloat(), item.optDouble("heart_y", 0.72).toFloat()
+        )
         preview.setPhoto(backgroundUri)
         colorLabel.text = "Warna desain dipulihkan"
         sizeLabel.text = "Ukuran: ${(textScale * 100).toInt()}%"
@@ -406,6 +423,12 @@ class WatchFaceStudioActivity : Activity() {
             .putFloat("time_y", timeY)
             .putFloat("date_x", dateX)
             .putFloat("date_y", dateY)
+            .putFloat("battery_x", item.optDouble("battery_x", 0.5).toFloat())
+            .putFloat("battery_y", item.optDouble("battery_y", 0.78).toFloat())
+            .putFloat("steps_x", item.optDouble("steps_x", 0.28).toFloat())
+            .putFloat("steps_y", item.optDouble("steps_y", 0.72).toFloat())
+            .putFloat("heart_x", item.optDouble("heart_x", 0.72).toFloat())
+            .putFloat("heart_y", item.optDouble("heart_y", 0.72).toFloat())
             .putString("photo_uri", backgroundUri?.toString())
             .apply()
     }
@@ -490,6 +513,13 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
         invalidate()
     }
     fun getPositions() = floatArrayOf(timeX, timeY, dateX, dateY)
+    fun getWidgetPositions() = floatArrayOf(batteryX, batteryY, stepsX, stepsY, heartX, heartY)
+    fun setWidgetPositions(bx: Float, by: Float, sx: Float, sy: Float, hx: Float, hy: Float) {
+        batteryX = bx.coerceIn(0.15f, 0.85f); batteryY = by.coerceIn(0.2f, 0.85f)
+        stepsX = sx.coerceIn(0.15f, 0.85f); stepsY = sy.coerceIn(0.2f, 0.85f)
+        heartX = hx.coerceIn(0.15f, 0.85f); heartY = hy.coerceIn(0.2f, 0.85f)
+        invalidate()
+    }
     fun resetPositions() {
         timeX = 0.5f; timeY = 0.47f
         dateX = 0.5f; dateY = 0.65f
