@@ -81,6 +81,10 @@ class MainActivity : Activity() {
             setOnClickListener { startScan() }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(Button(this).apply {
+            text = "Perangkat tersimpan"
+            setOnClickListener { showBondedDevices() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(Button(this).apply {
             text = "Putuskan"
             setOnClickListener { disconnect() }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -160,6 +164,40 @@ class MainActivity : Activity() {
                 scanRunning = false
                 updateStatus("Scan gagal, kode: $errorCode")
             }
+        }
+    }
+
+    private fun showBondedDevices() {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            requestMissingPermissions()
+            return
+        }
+        try {
+            val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+            val paired = adapter?.bondedDevices.orEmpty()
+            results.removeAllViews()
+            if (paired.isEmpty()) {
+                updateStatus("Belum ada perangkat Bluetooth yang dipasangkan. Coba Pindai BLE.")
+                return
+            }
+            updateStatus("Ditemukan ${paired.size} perangkat tersimpan. Pilih Aolon GT5 Pro.")
+            paired.forEach { device ->
+                val name = try { device.name ?: "Perangkat tanpa nama" } catch (_: SecurityException) { "Perangkat tersimpan" }
+                val address = try { device.address } catch (_: SecurityException) { "Alamat disembunyikan" }
+                val item = TextView(this).apply {
+                    text = "PERANGKAT TERSIMPAN\\n$name\\n$address\\nKetuk untuk mencoba koneksi BLE"
+                    textSize = 15f
+                    setTextColor(0xFFFFFFFF.toInt())
+                    setPadding(14, 17, 14, 17)
+                    setOnClickListener { connect(device, name) }
+                }
+                results.addView(item)
+            }
+        } catch (e: SecurityException) {
+            updateStatus("Tidak dapat membaca perangkat tersimpan: izin Bluetooth belum diberikan.")
+        } catch (e: Exception) {
+            updateStatus("Gagal memeriksa perangkat tersimpan: ${e.message}")
         }
     }
 
@@ -289,12 +327,12 @@ class MainActivity : Activity() {
         override fun onConnectionStateChange(g: BluetoothGatt, statusCode: Int, newState: Int) {
             runOnUiThread {
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    updateStatus("Terhubung. Meminta daftar layanan BLE…")
+                    updateStatus("BLE tersambung. Meminta daftar layanan dari jam…")
                     try { g.discoverServices() } catch (e: Exception) {
                         updateStatus("Gagal meminta layanan: ${e.message}")
                     }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    updateStatus("Terputus (status $statusCode).")
+                    updateStatus(if (statusCode == BluetoothGatt.GATT_SUCCESS) "Koneksi BLE terputus." else "Koneksi BLE gagal/terputus. Kode status: $statusCode. Jam mungkin masih terhubung ke Fundo Health.")
                 }
             }
         }
@@ -305,8 +343,12 @@ class MainActivity : Activity() {
                     updateStatus("Gagal membaca layanan: $statusCode")
                     return@runOnUiThread
                 }
+                if (g.services.isEmpty()) {
+                    updateStatus("BLE tersambung, tetapi jam tidak mengirim daftar service. Kemungkinan perlu sesi/protokol khusus Fundo Health.")
+                    return@runOnUiThread
+                }
                 showGattServices(g)
-                updateStatus("Berhasil membaca ${g.services.size} service. Ketuk characteristic untuk menguji READ.")
+                updateStatus("Berhasil membaca ${g.services.size} service. Ketuk characteristic untuk menguji READ atau tekan lama untuk NOTIFY.")
             }
         }
 
