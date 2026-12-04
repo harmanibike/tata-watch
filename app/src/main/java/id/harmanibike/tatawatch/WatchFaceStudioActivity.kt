@@ -56,6 +56,7 @@ class WatchFaceStudioActivity : Activity() {
     private var showHeartWidget = false
     private var textScale = 1f
     private var selectedFont = 0
+    private var selectedDateFont = 1
     private var selectedWidget = WatchPreviewView.Element.BATTERY
     private lateinit var widgetSizeBar: SeekBar
     private var widgetFormats = mutableMapOf(WatchPreviewView.Element.BATTERY to 0, WatchPreviewView.Element.STEPS to 0, WatchPreviewView.Element.HEART to 0)
@@ -65,6 +66,7 @@ class WatchFaceStudioActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("watch_face_studio", MODE_PRIVATE) }
     private val photoRequestCode = 7001
     private val fonts = listOf("sans-serif-light", "sans-serif", "serif", "monospace")
+    private val dateFonts = listOf("sans-serif", "sans-serif-light", "serif", "monospace")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,6 +92,7 @@ class WatchFaceStudioActivity : Activity() {
         showHeartWidget = prefs.getBoolean("widget_heart", false)
         textScale = prefs.getFloat("scale", 1f)
         selectedFont = prefs.getInt("font", 0).coerceIn(fonts.indices)
+        selectedDateFont = prefs.getInt("date_font", 0).coerceIn(dateFonts.indices)
         widgetScale[WatchPreviewView.Element.BATTERY] = prefs.getFloat("battery_scale", 1f)
         widgetScale[WatchPreviewView.Element.STEPS] = prefs.getFloat("steps_scale", 1f)
         widgetScale[WatchPreviewView.Element.HEART] = prefs.getFloat("heart_scale", 1f)
@@ -429,7 +432,14 @@ class WatchFaceStudioActivity : Activity() {
         content.addView(actionButton("Ganti jenis font") {
             selectedFont = (selectedFont + 1) % fonts.size
             preview.setFont(fonts[selectedFont])
-            Toast.makeText(this, "Font: ${fonts[selectedFont]}", Toast.LENGTH_SHORT).show()
+        preview.setDateFont(dateFonts[selectedDateFont])
+            Toast.makeText(this, "Font jam: ${fonts[selectedFont]}", Toast.LENGTH_SHORT).show()
+        })
+        content.addView(actionButton("Ganti font tanggal") {
+            selectedDateFont = (selectedDateFont + 1) % dateFonts.size
+            preview.setDateFont(dateFonts[selectedDateFont])
+            prefs.edit().putInt("date_font", selectedDateFont).apply()
+            Toast.makeText(this, "Font tanggal: ${dateFonts[selectedDateFont]}", Toast.LENGTH_SHORT).show()
         })
 
         section(content, "Desain tersimpan")
@@ -502,6 +512,7 @@ class WatchFaceStudioActivity : Activity() {
         put("date_bold", dateBold)
         put("time_bold", timeBold)
         put("time_format_24", timeFormat24)
+        put("date_font", selectedDateFont)
         put("analog", analog)
         put("date", showDate)
         put("seconds", showSeconds)
@@ -620,6 +631,7 @@ class WatchFaceStudioActivity : Activity() {
         showHeartWidget = item.optBoolean("widget_heart", false)
         textScale = item.optDouble("scale", 1.0).toFloat().coerceIn(0.7f, 1.5f)
         selectedFont = item.optInt("font", 0).coerceIn(fonts.indices)
+        selectedDateFont = item.optInt("date_font", 0).coerceIn(dateFonts.indices)
         widgetScale[WatchPreviewView.Element.BATTERY] = item.optDouble("battery_scale", 1.0).toFloat().coerceIn(0.7f, 1.5f)
         widgetScale[WatchPreviewView.Element.STEPS] = item.optDouble("steps_scale", 1.0).toFloat().coerceIn(0.7f, 1.5f)
         widgetScale[WatchPreviewView.Element.HEART] = item.optDouble("heart_scale", 1.0).toFloat().coerceIn(0.7f, 1.5f)
@@ -642,6 +654,7 @@ class WatchFaceStudioActivity : Activity() {
         preview.setWidgets(showBatteryWidget, showStepsWidget, showHeartWidget)
         preview.setScale(textScale)
         preview.setFont(fonts[selectedFont])
+        preview.setDateFont(dateFonts[selectedDateFont])
         preview.setWidgetStyle(widgetScale, widgetColors)
         preview.setWidgetFormats(widgetFormats)
         val timeX = item.optDouble("time_x", 0.5).toFloat()
@@ -680,6 +693,7 @@ class WatchFaceStudioActivity : Activity() {
             .putBoolean("widget_heart", showHeartWidget)
             .putFloat("scale", textScale)
             .putInt("font", selectedFont)
+            .putInt("date_font", selectedDateFont)
             .putFloat("battery_scale", widgetScale[WatchPreviewView.Element.BATTERY] ?: 1f)
             .putFloat("steps_scale", widgetScale[WatchPreviewView.Element.STEPS] ?: 1f)
             .putFloat("heart_scale", widgetScale[WatchPreviewView.Element.HEART] ?: 1f)
@@ -740,6 +754,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     private var dateTextScale = 1f
     private var dateTextBold = true
     private var digitalTimeBold = false
+    private var dateFont = "sans-serif"
     private var use24HourTime = true
     private var analog = false
     private var showDate = true
@@ -804,6 +819,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     fun setWidgetFormats(formats: Map<Element, Int>) { widgetStyles = formats.toMutableMap(); invalidate() }
     fun setScale(value: Float) { scale = value; invalidate() }
     fun setFont(value: String) { font = value; invalidate() }
+    fun setDateFont(value: String) { dateFont = value; invalidate() }
     fun selectElement(value: Element) { selectedElement = value; invalidate() }
     fun setPositions(tx: Float, ty: Float, dx: Float, dy: Float) {
         timeX = tx.coerceIn(0.15f, 0.85f)
@@ -942,7 +958,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
         if (showDate) {
             textPaint.color = dateTint
             textPaint.textSize = side * 0.055f * dateTextScale
-            textPaint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, if (dateTextBold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            textPaint.typeface = android.graphics.Typeface.create(dateFont, if (dateTextBold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             val date = SimpleDateFormat(datePattern(), Locale.getDefault()).format(Date())
             canvas.drawText(date, left + dateX * side, top + dateY * side, textPaint)
         }
@@ -1010,7 +1026,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
         if (showDate) {
             textPaint.color = dateTint
             textPaint.textSize = side * 0.05f * dateTextScale
-            textPaint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, if (dateTextBold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            textPaint.typeface = android.graphics.Typeface.create(dateFont, if (dateTextBold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             canvas.drawText(
                 SimpleDateFormat(datePattern(), Locale.getDefault()).format(Date()),
                 faceBounds.left + dateX * side, faceBounds.top + dateY * side, textPaint
