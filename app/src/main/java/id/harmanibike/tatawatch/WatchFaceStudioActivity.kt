@@ -62,6 +62,7 @@ class WatchFaceStudioActivity : Activity() {
     private var widgetFormats = mutableMapOf(WatchPreviewView.Element.BATTERY to 0, WatchPreviewView.Element.STEPS to 0, WatchPreviewView.Element.HEART to 0)
     private var widgetScale = mutableMapOf(WatchPreviewView.Element.BATTERY to 1f, WatchPreviewView.Element.STEPS to 1f, WatchPreviewView.Element.HEART to 1f)
     private var widgetColors = mutableMapOf(WatchPreviewView.Element.BATTERY to Color.WHITE, WatchPreviewView.Element.STEPS to Color.WHITE, WatchPreviewView.Element.HEART to Color.WHITE)
+    private var widgetBold = mutableMapOf(WatchPreviewView.Element.BATTERY to true, WatchPreviewView.Element.STEPS to true, WatchPreviewView.Element.HEART to true)
     private var backgroundUri: Uri? = null
     private val prefs by lazy { getSharedPreferences("watch_face_studio", MODE_PRIVATE) }
     private val photoRequestCode = 7001
@@ -407,6 +408,12 @@ class WatchFaceStudioActivity : Activity() {
         content.addView(actionButton("Ganti format widget terpilih") {
             widgetFormats[selectedWidget] = ((widgetFormats[selectedWidget] ?: 0) + 1) % 2
             preview.setWidgetFormats(widgetFormats)
+        preview.setWidgetBold(widgetBold)
+        })
+        content.addView(actionButton("Ubah ketebalan widget terpilih") {
+            widgetBold[selectedWidget] = !(widgetBold[selectedWidget] ?: true)
+            preview.setWidgetBold(widgetBold)
+            Toast.makeText(this, if (widgetBold[selectedWidget] == true) "Widget tebal" else "Widget normal", Toast.LENGTH_SHORT).show()
         })
 
         section(content, "Ukuran angka")
@@ -537,6 +544,9 @@ class WatchFaceStudioActivity : Activity() {
         put("battery_format", widgetFormats[WatchPreviewView.Element.BATTERY] ?: 0)
         put("steps_format", widgetFormats[WatchPreviewView.Element.STEPS] ?: 0)
         put("heart_format", widgetFormats[WatchPreviewView.Element.HEART] ?: 0)
+        put("battery_bold", widgetBold[WatchPreviewView.Element.BATTERY] ?: true)
+        put("steps_bold", widgetBold[WatchPreviewView.Element.STEPS] ?: true)
+        put("heart_bold", widgetBold[WatchPreviewView.Element.HEART] ?: true)
         put("time_x", pos[0].toDouble())
         put("time_y", pos[1].toDouble())
         put("date_x", pos[2].toDouble())
@@ -641,6 +651,9 @@ class WatchFaceStudioActivity : Activity() {
         widgetFormats[WatchPreviewView.Element.BATTERY] = item.optInt("battery_format", 0).coerceIn(0, 1)
         widgetFormats[WatchPreviewView.Element.STEPS] = item.optInt("steps_format", 0).coerceIn(0, 1)
         widgetFormats[WatchPreviewView.Element.HEART] = item.optInt("heart_format", 0).coerceIn(0, 1)
+        widgetBold[WatchPreviewView.Element.BATTERY] = item.optBoolean("battery_bold", true)
+        widgetBold[WatchPreviewView.Element.STEPS] = item.optBoolean("steps_bold", true)
+        widgetBold[WatchPreviewView.Element.HEART] = item.optBoolean("heart_bold", true)
         backgroundUri = item.optString("photo_uri", "").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
         preview.setAccent(selectedColor)
         preview.setDigitalTextColors(digitalTimeColor, dateTextColor)
@@ -657,6 +670,7 @@ class WatchFaceStudioActivity : Activity() {
         preview.setDateFont(dateFonts[selectedDateFont])
         preview.setWidgetStyle(widgetScale, widgetColors)
         preview.setWidgetFormats(widgetFormats)
+        preview.setWidgetBold(widgetBold)
         val timeX = item.optDouble("time_x", 0.5).toFloat()
         val timeY = item.optDouble("time_y", 0.47).toFloat()
         val dateX = item.optDouble("date_x", 0.5).toFloat()
@@ -778,6 +792,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     private var widgetSizes = mutableMapOf(Element.BATTERY to 1f, Element.STEPS to 1f, Element.HEART to 1f)
     private var widgetTints = mutableMapOf(Element.BATTERY to Color.WHITE, Element.STEPS to Color.WHITE, Element.HEART to Color.WHITE)
     private var widgetStyles = mutableMapOf(Element.BATTERY to 0, Element.STEPS to 0, Element.HEART to 0)
+    private var widgetWeights = mutableMapOf(Element.BATTERY to true, Element.STEPS to true, Element.HEART to true)
     private var scale = 1f
     private var font = "sans-serif-light"
     private var photo: Bitmap? = null
@@ -817,6 +832,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     fun setWidgets(battery: Boolean, steps: Boolean, heart: Boolean) { showBatteryWidget = battery; showStepsWidget = steps; showHeartWidget = heart; invalidate() }
     fun setWidgetStyle(sizes: Map<Element, Float>, colors: Map<Element, Int>) { widgetSizes = sizes.toMutableMap(); widgetTints = colors.toMutableMap(); invalidate() }
     fun setWidgetFormats(formats: Map<Element, Int>) { widgetStyles = formats.toMutableMap(); invalidate() }
+    fun setWidgetBold(weights: Map<Element, Boolean>) { widgetWeights = weights.toMutableMap(); invalidate() }
     fun setScale(value: Float) { scale = value; invalidate() }
     fun setFont(value: String) { font = value; invalidate() }
     fun setDateFont(value: String) { dateFont = value; invalidate() }
@@ -973,8 +989,8 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     private fun datePattern() = when (dateFormat) { 1 -> "dd/MM/yyyy"; 2 -> "dd MMMM yyyy"; else -> "EEE, dd MMM" }
 
     private fun drawWidgets(canvas: Canvas, left: Float, top: Float, side: Float) {
-        textPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
         if (showBatteryWidget) {
+            textPaint.typeface = if (widgetWeights[Element.BATTERY] == false) android.graphics.Typeface.DEFAULT else android.graphics.Typeface.DEFAULT_BOLD
             textPaint.textSize = side * 0.052f * (widgetSizes[Element.BATTERY] ?: 1f)
             textPaint.color = widgetTints[Element.BATTERY] ?: Color.WHITE
             val x = left + batteryX * side
@@ -983,6 +999,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
             if (selectedElement == Element.BATTERY) drawSelection(canvas, x, y, side)
         }
         if (showStepsWidget) {
+            textPaint.typeface = if (widgetWeights[Element.STEPS] == false) android.graphics.Typeface.DEFAULT else android.graphics.Typeface.DEFAULT_BOLD
             textPaint.textSize = side * 0.052f * (widgetSizes[Element.STEPS] ?: 1f)
             textPaint.color = widgetTints[Element.STEPS] ?: Color.WHITE
             val x = left + stepsX * side
@@ -991,6 +1008,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
             if (selectedElement == Element.STEPS) drawSelection(canvas, x, y, side)
         }
         if (showHeartWidget) {
+            textPaint.typeface = if (widgetWeights[Element.HEART] == false) android.graphics.Typeface.DEFAULT else android.graphics.Typeface.DEFAULT_BOLD
             textPaint.textSize = side * 0.052f * (widgetSizes[Element.HEART] ?: 1f)
             textPaint.color = widgetTints[Element.HEART] ?: Color.WHITE
             val x = left + heartX * side
