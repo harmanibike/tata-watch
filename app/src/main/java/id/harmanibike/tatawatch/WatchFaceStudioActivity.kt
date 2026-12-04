@@ -38,6 +38,7 @@ class WatchFaceStudioActivity : Activity() {
     private var analog = false
     private var showDate = true
     private var showSeconds = false
+    private var dateFormat = 0
     private var showBatteryWidget = true
     private var showStepsWidget = false
     private var showHeartWidget = false
@@ -59,6 +60,7 @@ class WatchFaceStudioActivity : Activity() {
         analog = prefs.getBoolean("analog", false)
         showDate = prefs.getBoolean("date", true)
         showSeconds = prefs.getBoolean("seconds", false)
+        dateFormat = prefs.getInt("date_format", 0).coerceIn(0, 2)
         showBatteryWidget = prefs.getBoolean("widget_battery", true)
         showStepsWidget = prefs.getBoolean("widget_steps", false)
         showHeartWidget = prefs.getBoolean("widget_heart", false)
@@ -151,7 +153,7 @@ class WatchFaceStudioActivity : Activity() {
         }, weighted())
         elementRow.addView(actionButton("Atur ulang posisi") {
             preview.resetPositions()
-            positionLabel.text = "Posisi elemen dikembalikan ke tengah."
+            positionLabel.text = "Posisi jam, tanggal, dan semua widget dikembalikan ke posisi awal."
         }, weighted())
         content.addView(elementRow)
 
@@ -203,6 +205,13 @@ class WatchFaceStudioActivity : Activity() {
                 showDate = checked
                 preview.setShowDate(checked)
             }
+        })
+        content.addView(actionButton("Ganti format tanggal") {
+            dateFormat = (dateFormat + 1) % 3
+            preview.setDateFormat(dateFormat)
+            prefs.edit().putInt("date_format", dateFormat).apply()
+            val label = listOf("EEE, dd MMM", "dd/MM/yyyy", "dd MMMM yyyy")[dateFormat]
+            Toast.makeText(this, "Format tanggal: $label", Toast.LENGTH_SHORT).show()
         })
         content.addView(CheckBox(this).apply {
             text = "Tampilkan detik (digital)"
@@ -347,6 +356,7 @@ class WatchFaceStudioActivity : Activity() {
         put("analog", analog)
         put("date", showDate)
         put("seconds", showSeconds)
+        put("date_format", dateFormat)
         put("widget_battery", showBatteryWidget)
         put("widget_steps", showStepsWidget)
         put("widget_heart", showHeartWidget)
@@ -436,6 +446,7 @@ class WatchFaceStudioActivity : Activity() {
         selectedColor = item.optInt("color", Color.rgb(72, 214, 190))
         analog = item.optBoolean("analog", false)
         showDate = item.optBoolean("date", true)
+        dateFormat = item.optInt("date_format", 0).coerceIn(0, 2)
         showSeconds = item.optBoolean("seconds", false)
         showBatteryWidget = item.optBoolean("widget_battery", true)
         showStepsWidget = item.optBoolean("widget_steps", false)
@@ -455,6 +466,7 @@ class WatchFaceStudioActivity : Activity() {
         preview.setAccent(selectedColor)
         preview.setAnalog(analog)
         preview.setShowDate(showDate)
+        preview.setDateFormat(dateFormat)
         preview.setShowSeconds(showSeconds)
         preview.setWidgets(showBatteryWidget, showStepsWidget, showHeartWidget)
         preview.setScale(textScale)
@@ -478,6 +490,7 @@ class WatchFaceStudioActivity : Activity() {
             .putInt("color", selectedColor)
             .putBoolean("analog", analog)
             .putBoolean("date", showDate)
+            .putInt("date_format", dateFormat)
             .putBoolean("seconds", showSeconds)
             .putBoolean("widget_battery", showBatteryWidget)
             .putBoolean("widget_steps", showStepsWidget)
@@ -542,6 +555,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     private var analog = false
     private var showDate = true
     private var showSeconds = false
+    private var dateFormat = 0
     private var showBatteryWidget = true
     private var showStepsWidget = false
     private var showHeartWidget = false
@@ -578,6 +592,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     fun setAnalog(value: Boolean) { analog = value; invalidate() }
     fun setShowDate(value: Boolean) { showDate = value; invalidate() }
     fun setShowSeconds(value: Boolean) { showSeconds = value; invalidate() }
+    fun setDateFormat(value: Int) { dateFormat = value.coerceIn(0, 2); invalidate() }
     fun setWidgets(battery: Boolean, steps: Boolean, heart: Boolean) { showBatteryWidget = battery; showStepsWidget = steps; showHeartWidget = heart; invalidate() }
     fun setWidgetStyle(sizes: Map<Element, Float>, colors: Map<Element, Int>) { widgetSizes = sizes.toMutableMap(); widgetTints = colors.toMutableMap(); invalidate() }
     fun setWidgetFormats(formats: Map<Element, Int>) { widgetStyles = formats.toMutableMap(); invalidate() }
@@ -602,6 +617,9 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     fun resetPositions() {
         timeX = 0.5f; timeY = 0.47f
         dateX = 0.5f; dateY = 0.65f
+        batteryX = 0.5f; batteryY = 0.78f
+        stepsX = 0.28f; stepsY = 0.72f
+        heartX = 0.72f; heartY = 0.72f
         invalidate()
     }
     fun setPhoto(uri: Uri?) {
@@ -714,7 +732,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
             textPaint.color = accent
             textPaint.textSize = side * 0.055f
             textPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            val date = SimpleDateFormat("EEE, dd MMM", Locale.getDefault()).format(Date())
+            val date = SimpleDateFormat(datePattern(), Locale.getDefault()).format(Date())
             canvas.drawText(date, left + dateX * side, top + dateY * side, textPaint)
         }
         if (selectedElement == Element.TIME || selectedElement == Element.DATE) {
@@ -724,6 +742,8 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
         }
         drawWidgets(canvas, left, top, side)
     }
+
+    private fun datePattern() = when (dateFormat) { 1 -> "dd/MM/yyyy"; 2 -> "dd MMMM yyyy"; else -> "EEE, dd MMM" }
 
     private fun drawWidgets(canvas: Canvas, left: Float, top: Float, side: Float) {
         textPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -781,7 +801,7 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
             textPaint.textSize = side * 0.05f
             textPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
             canvas.drawText(
-                SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date()),
+                SimpleDateFormat(datePattern(), Locale.getDefault()).format(Date()),
                 faceBounds.left + dateX * side, faceBounds.top + dateY * side, textPaint
             )
             if (selectedElement == Element.DATE) drawSelection(
