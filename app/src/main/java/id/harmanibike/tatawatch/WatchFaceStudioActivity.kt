@@ -39,6 +39,12 @@ class WatchFaceStudioActivity : Activity() {
     private var showDate = true
     private var showSeconds = false
     private var dateFormat = 0
+    private var hourHandLength = 0.52f
+    private var minuteHandLength = 0.78f
+    private var secondHandLength = 0.86f
+    private var hourHandColor = Color.WHITE
+    private var minuteHandColor = Color.WHITE
+    private var secondHandColor = Color.rgb(72, 214, 190)
     private var showBatteryWidget = true
     private var showStepsWidget = false
     private var showHeartWidget = false
@@ -61,6 +67,12 @@ class WatchFaceStudioActivity : Activity() {
         showDate = prefs.getBoolean("date", true)
         showSeconds = prefs.getBoolean("seconds", false)
         dateFormat = prefs.getInt("date_format", 0).coerceIn(0, 2)
+        hourHandLength = prefs.getFloat("hour_hand_length", 0.52f).coerceIn(0.25f, 0.9f)
+        minuteHandLength = prefs.getFloat("minute_hand_length", 0.78f).coerceIn(0.35f, 0.98f)
+        secondHandLength = prefs.getFloat("second_hand_length", 0.86f).coerceIn(0.35f, 0.98f)
+        hourHandColor = prefs.getInt("hour_hand_color", Color.WHITE)
+        minuteHandColor = prefs.getInt("minute_hand_color", Color.WHITE)
+        secondHandColor = prefs.getInt("second_hand_color", selectedColor)
         showBatteryWidget = prefs.getBoolean("widget_battery", true)
         showStepsWidget = prefs.getBoolean("widget_steps", false)
         showHeartWidget = prefs.getBoolean("widget_heart", false)
@@ -101,6 +113,7 @@ class WatchFaceStudioActivity : Activity() {
             setAnalog(analog)
             setShowDate(showDate)
             setShowSeconds(showSeconds)
+            setAnalogHandStyle(hourHandLength, minuteHandLength, secondHandLength, hourHandColor, minuteHandColor, secondHandColor)
             setWidgets(showBatteryWidget, showStepsWidget, showHeartWidget)
             setScale(textScale)
             setFont(fonts[selectedFont])
@@ -209,6 +222,7 @@ class WatchFaceStudioActivity : Activity() {
         content.addView(actionButton("Ganti format tanggal") {
             dateFormat = (dateFormat + 1) % 3
             preview.setDateFormat(dateFormat)
+        preview.setAnalogHandStyle(hourHandLength, minuteHandLength, secondHandLength, hourHandColor, minuteHandColor, secondHandColor)
             prefs.edit().putInt("date_format", dateFormat).apply()
             val label = listOf("EEE, dd MMM", "dd/MM/yyyy", "dd MMMM yyyy")[dateFormat]
             Toast.makeText(this, "Format tanggal: $label", Toast.LENGTH_SHORT).show()
@@ -223,6 +237,42 @@ class WatchFaceStudioActivity : Activity() {
                 preview.setShowSeconds(checked)
             }
         })
+
+        section(content, "Pengaturan jarum analog")
+        fun handLengthControl(label: String, initial: Float, minimum: Float, update: (Float) -> Unit) {
+            content.addView(TextView(this).apply { text = label + ": " + (initial * 100).toInt() + "%"; setTextColor(Color.LTGRAY); textSize = 12f })
+            content.addView(SeekBar(this).apply {
+                max = 100
+                progress = ((initial - minimum) / (0.98f - minimum) * 100).toInt().coerceIn(0, 100)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        val value = minimum + progress / 100f * (0.98f - minimum)
+                        update(value)
+                        preview.setAnalogHandStyle(hourHandLength, minuteHandLength, secondHandLength, hourHandColor, minuteHandColor, secondHandColor)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            })
+        }
+        handLengthControl("Panjang jarum jam", hourHandLength, 0.25f) { hourHandLength = it }
+        handLengthControl("Panjang jarum menit", minuteHandLength, 0.35f) { minuteHandLength = it }
+        handLengthControl("Panjang jarum detik", secondHandLength, 0.35f) { secondHandLength = it }
+        val handColors = listOf(Color.WHITE, Color.rgb(72, 214, 190), Color.rgb(80, 160, 255), Color.rgb(255, 190, 70), Color.rgb(255, 100, 130), Color.rgb(190, 140, 255))
+        fun handColorRow(label: String, update: (Int) -> Unit) {
+            content.addView(TextView(this).apply { text = label; setTextColor(Color.LTGRAY); textSize = 12f })
+            val handRow = row()
+            handColors.forEach { color ->
+                handRow.addView(actionButton("●") {
+                    update(color)
+                    preview.setAnalogHandStyle(hourHandLength, minuteHandLength, secondHandLength, hourHandColor, minuteHandColor, secondHandColor)
+                }.apply { setTextColor(color) }, weighted())
+            }
+            content.addView(handRow)
+        }
+        handColorRow("Warna jarum jam") { hourHandColor = it }
+        handColorRow("Warna jarum menit") { minuteHandColor = it }
+        handColorRow("Warna jarum detik") { secondHandColor = it }
 
         section(content, "Widget pada tampilan jam")
         content.addView(CheckBox(this).apply { text = "Baterai (data menunggu koneksi jam)"; setTextColor(Color.WHITE); isChecked = showBatteryWidget; setOnCheckedChangeListener { _, v -> showBatteryWidget = v; preview.setWidgets(showBatteryWidget, showStepsWidget, showHeartWidget) } })
@@ -357,6 +407,12 @@ class WatchFaceStudioActivity : Activity() {
         put("date", showDate)
         put("seconds", showSeconds)
         put("date_format", dateFormat)
+        put("hour_hand_length", hourHandLength.toDouble())
+        put("minute_hand_length", minuteHandLength.toDouble())
+        put("second_hand_length", secondHandLength.toDouble())
+        put("hour_hand_color", hourHandColor)
+        put("minute_hand_color", minuteHandColor)
+        put("second_hand_color", secondHandColor)
         put("widget_battery", showBatteryWidget)
         put("widget_steps", showStepsWidget)
         put("widget_heart", showHeartWidget)
@@ -447,6 +503,12 @@ class WatchFaceStudioActivity : Activity() {
         analog = item.optBoolean("analog", false)
         showDate = item.optBoolean("date", true)
         dateFormat = item.optInt("date_format", 0).coerceIn(0, 2)
+        hourHandLength = item.optDouble("hour_hand_length", 0.52).toFloat().coerceIn(0.25f, 0.9f)
+        minuteHandLength = item.optDouble("minute_hand_length", 0.78).toFloat().coerceIn(0.35f, 0.98f)
+        secondHandLength = item.optDouble("second_hand_length", 0.86).toFloat().coerceIn(0.35f, 0.98f)
+        hourHandColor = item.optInt("hour_hand_color", Color.WHITE)
+        minuteHandColor = item.optInt("minute_hand_color", Color.WHITE)
+        secondHandColor = item.optInt("second_hand_color", selectedColor)
         showSeconds = item.optBoolean("seconds", false)
         showBatteryWidget = item.optBoolean("widget_battery", true)
         showStepsWidget = item.optBoolean("widget_steps", false)
@@ -491,6 +553,12 @@ class WatchFaceStudioActivity : Activity() {
             .putBoolean("analog", analog)
             .putBoolean("date", showDate)
             .putInt("date_format", dateFormat)
+            .putFloat("hour_hand_length", hourHandLength)
+            .putFloat("minute_hand_length", minuteHandLength)
+            .putFloat("second_hand_length", secondHandLength)
+            .putInt("hour_hand_color", hourHandColor)
+            .putInt("minute_hand_color", minuteHandColor)
+            .putInt("second_hand_color", secondHandColor)
             .putBoolean("seconds", showSeconds)
             .putBoolean("widget_battery", showBatteryWidget)
             .putBoolean("widget_steps", showStepsWidget)
@@ -556,6 +624,12 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     private var showDate = true
     private var showSeconds = false
     private var dateFormat = 0
+    private var hourHandLength = 0.52f
+    private var minuteHandLength = 0.78f
+    private var secondHandLength = 0.86f
+    private var hourHandColor = Color.WHITE
+    private var minuteHandColor = Color.WHITE
+    private var secondHandColor = Color.rgb(72, 214, 190)
     private var showBatteryWidget = true
     private var showStepsWidget = false
     private var showHeartWidget = false
@@ -593,6 +667,13 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
     fun setShowDate(value: Boolean) { showDate = value; invalidate() }
     fun setShowSeconds(value: Boolean) { showSeconds = value; invalidate() }
     fun setDateFormat(value: Int) { dateFormat = value.coerceIn(0, 2); invalidate() }
+    fun setAnalogHandStyle(hourLength: Float, minuteLength: Float, secondLength: Float, hourColor: Int, minuteColor: Int, secondColor: Int) {
+        hourHandLength = hourLength.coerceIn(0.25f, 0.9f)
+        minuteHandLength = minuteLength.coerceIn(0.35f, 0.98f)
+        secondHandLength = secondLength.coerceIn(0.35f, 0.98f)
+        hourHandColor = hourColor; minuteHandColor = minuteColor; secondHandColor = secondColor
+        invalidate()
+    }
     fun setWidgets(battery: Boolean, steps: Boolean, heart: Boolean) { showBatteryWidget = battery; showStepsWidget = steps; showHeartWidget = heart; invalidate() }
     fun setWidgetStyle(sizes: Map<Element, Float>, colors: Map<Element, Int>) { widgetSizes = sizes.toMutableMap(); widgetTints = colors.toMutableMap(); invalidate() }
     fun setWidgetFormats(formats: Map<Element, Int>) { widgetStyles = formats.toMutableMap(); invalidate() }
@@ -791,9 +872,9 @@ private class WatchPreviewView(context: android.content.Context) : View(context)
         val second = cal.get(java.util.Calendar.SECOND)
         val minute = cal.get(java.util.Calendar.MINUTE) + second / 60f
         val hour = cal.get(java.util.Calendar.HOUR) + minute / 60f
-        drawHand(canvas, cx, cy, radius * 0.52f, hour / 12f * 360f, Color.WHITE, dp(4))
-        drawHand(canvas, cx, cy, radius * 0.78f, minute / 60f * 360f, Color.WHITE, dp(2))
-        drawHand(canvas, cx, cy, radius * 0.86f, second / 60f * 360f, accent, dp(1))
+        drawHand(canvas, cx, cy, radius * hourHandLength, hour / 12f * 360f, hourHandColor, dp(4))
+        drawHand(canvas, cx, cy, radius * minuteHandLength, minute / 60f * 360f, minuteHandColor, dp(2))
+        drawHand(canvas, cx, cy, radius * secondHandLength, second / 60f * 360f, secondHandColor, dp(1))
         accentPaint.color = accent
         canvas.drawCircle(cx, cy, dp(4), accentPaint)
         if (showDate) {
