@@ -2,10 +2,11 @@ package id.harmanibike.tatawatch
 
 import android.Manifest
 import android.app.Activity
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
@@ -16,7 +17,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -31,26 +31,38 @@ class MainActivity : Activity() {
     private val seen = linkedMapOf<String, BluetoothDevice>()
     private val handler = Handler(Looper.getMainLooper())
     private var gatt: BluetoothGatt? = null
+    private var scanRunning = false
+    private val scanDurationMs = 15_000L
+    private val permissionRequest = 41
+    private val cccdUuid = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
     private val scanner get() = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager)
         .adapter?.bluetoothLeScanner
 
-    private val permissionRequest = 41
-    private fun requiredPermissions(): Array<String> = if (Build.VERSION.SDK_INT >= 31) arrayOf(
-        Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT
-    ) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    private fun requiredPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 31) arrayOf(
+            Manifest.permission.BLUETOOTH_SCAN,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
-        if (requiredPermissions().any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
-            requestPermissions(requiredPermissions(), permissionRequest)
-        } else updateStatus("Siap. Tekan Pindai Bluetooth.")
+        requestMissingPermissions()
+    }
+
+    private fun requestMissingPermissions() {
+        val missing = requiredPermissions().filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), permissionRequest)
+        else updateStatus("Siap. Nyalakan jam, lalu pindai Bluetooth.")
     }
 
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 20)
+            setPadding(22, 28, 22, 18)
             setBackgroundColor(0xFF101318.toInt())
         }
         val title = TextView(this).apply {
@@ -61,23 +73,28 @@ class MainActivity : Activity() {
         status = TextView(this).apply {
             textSize = 14f
             setTextColor(0xFFB9C4D0.toInt())
-            setPadding(0, 12, 0, 18)
+            setPadding(0, 12, 0, 14)
         }
-        val scan = Button(this).apply {
-            text = "Pindai Bluetooth"
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(Button(this).apply {
+            text = "Pindai BLE"
             setOnClickListener { startScan() }
-        }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(Button(this).apply {
+            text = "Putuskan"
+            setOnClickListener { disconnect() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val hint = TextView(this).apply {
-            text = "Pilih Aolon GT5 Pro dari hasil pemindaian untuk membaca layanan BLE."
-            textSize = 14f
+            text = "Pilih Aolon GT5 Pro. Ketuk characteristic untuk READ; tekan lama untuk mengaktifkan NOTIFY bila tersedia."
+            textSize = 13f
             setTextColor(0xFFD8DEE8.toInt())
-            setPadding(0, 18, 0, 12)
+            setPadding(0, 16, 0, 12)
         }
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(results) }
         root.addView(title)
         root.addView(status)
-        root.addView(scan)
+        root.addView(actions)
         root.addView(hint)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
@@ -87,25 +104,44 @@ class MainActivity : Activity() {
 
     private fun startScan() {
         if (requiredPermissions().any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
-            requestPermissions(requiredPermissions(), permissionRequest); return
+            requestMissingPermissions()
+            return
         }
         val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
         if (adapter == null || !adapter.isEnabled) {
-            updateStatus("Bluetooth belum aktif. Aktifkan Bluetooth lalu coba lagi."); return
+            updateStatus("Bluetooth belum aktif. Aktifkan Bluetooth lalu coba lagi.")
+            return
         }
         val bleScanner = scanner
-        if (bleScanner == null) { updateStatus("Pemindai BLE tidak tersedia."); return }
+        if (bleScanner == null) {
+            updateStatus("Pemindai BLE tidak tersedia pada perangkat ini.")
+            return
+        }
+        stopScan()
         seen.clear()
         results.removeAllViews()
-        updateStatus("Memindai selama 12 detik…")
+        scanRunning = true
+        updateStatus("Memindai perangkat BLE selama 15 detik…")
         try {
             bleScanner.startScan(scanCallback)
             handler.postDelayed({
-                try { bleScanner.stopScan(scanCallback) } catch (_: SecurityException) {}
+                stopScan()
                 updateStatus("Pemindaian selesai. Ditemukan ${seen.size} perangkat.")
-            }, 12_000)
+            }, scanDurationMs)
         } catch (e: SecurityException) {
+            scanRunning = false
             updateStatus("Izin Bluetooth ditolak: ${e.message}")
+        } catch (e: Exception) {
+            scanRunning = false
+            updateStatus("Tidak dapat memulai scan: ${e.message}")
+        }
+    }
+
+    private fun stopScan() {
+        handler.removeCallbacksAndMessages(null)
+        if (scanRunning) {
+            try { scanner?.stopScan(scanCallback) } catch (_: Exception) {}
+            scanRunning = false
         }
     }
 
@@ -118,33 +154,134 @@ class MainActivity : Activity() {
                 runOnUiThread { addDevice(device, result.rssi) }
             }
         }
+
         override fun onScanFailed(errorCode: Int) {
-            runOnUiThread { updateStatus("Scan gagal, kode: $errorCode") }
+            runOnUiThread {
+                scanRunning = false
+                updateStatus("Scan gagal, kode: $errorCode")
+            }
         }
     }
 
     private fun addDevice(device: BluetoothDevice, rssi: Int) {
         val name = try { device.name ?: "Perangkat tanpa nama" } catch (_: SecurityException) { "Perangkat BLE" }
         val address = try { device.address } catch (_: SecurityException) { "Alamat disembunyikan" }
+        val isTarget = name.contains("Aolon", true) || name.contains("GT5", true) ||
+            address.equals("75:9C:00:4F:DD:67", true)
         val item = TextView(this).apply {
-            text = "$name\n$address  •  RSSI $rssi dBm\nKetuk untuk koneksi dan membaca layanan"
+            text = (if (isTarget) "★ KANDIDAT AOLON GT5 PRO\n" else "") +
+                "$name\n$address  •  RSSI $rssi dBm\nKetuk untuk menghubungkan"
             textSize = 15f
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(14, 18, 14, 18)
+            setTextColor(if (isTarget) 0xFF8FE3B0.toInt() else 0xFFFFFFFF.toInt())
+            setPadding(14, 17, 14, 17)
             setOnClickListener { connect(device, name) }
         }
         results.addView(item)
-        val line = TextView(this).apply { text = "────────────────────────"; setTextColor(0xFF46505C.toInt()) }
-        results.addView(line)
+        results.addView(TextView(this).apply {
+            text = "────────────────────────"
+            setTextColor(0xFF46505C.toInt())
+        })
     }
 
     private fun connect(device: BluetoothDevice, name: String) {
+        stopScan()
         try {
+            gatt?.disconnect()
             gatt?.close()
             updateStatus("Menghubungkan ke $name…")
             gatt = device.connectGatt(this, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
         } catch (e: SecurityException) {
-            updateStatus("Tidak memiliki izin koneksi Bluetooth.")
+            updateStatus("Izin koneksi Bluetooth tidak tersedia.")
+        } catch (e: Exception) {
+            updateStatus("Koneksi gagal: ${e.message}")
+        }
+    }
+
+    private fun disconnect() {
+        try {
+            gatt?.disconnect()
+            gatt?.close()
+        } catch (_: Exception) {}
+        gatt = null
+        updateStatus("Koneksi diputus.")
+    }
+
+    private fun showGattServices(g: BluetoothGatt) {
+        results.removeAllViews()
+        g.services.forEach { service ->
+            results.addView(TextView(this).apply {
+                text = "SERVICE\n${service.uuid}"
+                textSize = 15f
+                setTextColor(0xFF8ED6FF.toInt())
+                setPadding(8, 13, 8, 5)
+            })
+            service.characteristics.forEach { characteristic ->
+                val p = characteristic.properties
+                val props = mutableListOf<String>()
+                if (p and BluetoothGattCharacteristic.PROPERTY_READ != 0) props.add("READ")
+                if (p and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) props.add("WRITE")
+                if (p and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) props.add("WRITE_NO_RESPONSE")
+                if (p and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) props.add("NOTIFY")
+                if (p and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0) props.add("INDICATE")
+                val item = TextView(this).apply {
+                    text = "Characteristic: ${characteristic.uuid}\nProperti: ${props.joinToString().ifBlank { "-" }}\nKetuk: baca • Tekan lama: notifikasi"
+                    textSize = 13f
+                    setTextColor(0xFFE4EAF2.toInt())
+                    setPadding(14, 10, 8, 12)
+                    setOnClickListener { readCharacteristic(characteristic) }
+                    setOnLongClickListener {
+                        enableNotifications(characteristic)
+                        true
+                    }
+                }
+                results.addView(item)
+            }
+        }
+    }
+
+    private fun readCharacteristic(characteristic: BluetoothGattCharacteristic) {
+        val current = gatt ?: return
+        if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_READ == 0) {
+            Toast.makeText(this, "Characteristic ini tidak mendukung READ.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val accepted = current.readCharacteristic(characteristic)
+            updateStatus(if (accepted) "Meminta data characteristic…" else "Permintaan READ ditolak perangkat.")
+        } catch (e: Exception) {
+            updateStatus("READ gagal: ${e.message}")
+        }
+    }
+
+    private fun enableNotifications(characteristic: BluetoothGattCharacteristic) {
+        val current = gatt ?: return
+        val p = characteristic.properties
+        val enableValue = when {
+            p and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0 -> BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            p and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0 -> BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+            else -> null
+        }
+        if (enableValue == null) {
+            Toast.makeText(this, "Characteristic tidak mendukung NOTIFY/INDICATE.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val descriptor = characteristic.getDescriptor(cccdUuid)
+            if (descriptor == null) {
+                updateStatus("CCCD tidak ditemukan pada characteristic ini.")
+                return
+            }
+            if (!current.setCharacteristicNotification(characteristic, true)) {
+                updateStatus("Gagal mengaktifkan notifikasi lokal.")
+                return
+            }
+            @Suppress("DEPRECATION")
+            descriptor.value = enableValue
+            @Suppress("DEPRECATION")
+            val accepted = current.writeDescriptor(descriptor)
+            updateStatus(if (accepted) "Mengaktifkan notifikasi BLE…" else "Penulisan descriptor ditolak.")
+        } catch (e: Exception) {
+            updateStatus("Aktivasi notifikasi gagal: ${e.message}")
         }
     }
 
@@ -152,9 +289,9 @@ class MainActivity : Activity() {
         override fun onConnectionStateChange(g: BluetoothGatt, statusCode: Int, newState: Int) {
             runOnUiThread {
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    updateStatus("Terhubung. Membaca layanan BLE…")
-                    try { g.discoverServices() } catch (_: SecurityException) {
-                        updateStatus("Izin membaca layanan tidak tersedia.")
+                    updateStatus("Terhubung. Meminta daftar layanan BLE…")
+                    try { g.discoverServices() } catch (e: Exception) {
+                        updateStatus("Gagal meminta layanan: ${e.message}")
                     }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     updateStatus("Terputus (status $statusCode).")
@@ -165,48 +302,70 @@ class MainActivity : Activity() {
         override fun onServicesDiscovered(g: BluetoothGatt, statusCode: Int) {
             runOnUiThread {
                 if (statusCode != BluetoothGatt.GATT_SUCCESS) {
-                    updateStatus("Gagal membaca layanan: $statusCode"); return@runOnUiThread
+                    updateStatus("Gagal membaca layanan: $statusCode")
+                    return@runOnUiThread
                 }
-                results.removeAllViews()
-                g.services.forEach { service ->
-                    val s = TextView(this@MainActivity).apply {
-                        text = "SERVICE\n${service.uuid}"
-                        textSize = 15f; setTextColor(0xFF8ED6FF.toInt()); setPadding(8, 12, 8, 4)
-                    }
-                    results.addView(s)
-                    service.characteristics.forEach { characteristic ->
-                        val props = mutableListOf<String>()
-                        val p = characteristic.properties
-                        if (p and 0x02 != 0) props.add("READ")
-                        if (p and 0x04 != 0) props.add("WRITE_NO_RESPONSE")
-                        if (p and 0x08 != 0) props.add("WRITE")
-                        if (p and 0x10 != 0) props.add("NOTIFY")
-                        if (p and 0x20 != 0) props.add("INDICATE")
-                        val c = TextView(this@MainActivity).apply {
-                            text = "  Characteristic: ${characteristic.uuid}\n  Properti: ${props.joinToString().ifBlank { "tidak diketahui" }}"
-                            textSize = 13f; setTextColor(0xFFE4EAF2.toInt()); setPadding(12, 5, 8, 10)
-                        }
-                        results.addView(c)
-                    }
-                }
-                updateStatus("Berhasil membaca ${g.services.size} service. Simpan screenshot hasil ini untuk analisis.")
+                showGattServices(g)
+                updateStatus("Berhasil membaca ${g.services.size} service. Ketuk characteristic untuk menguji READ.")
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicRead(
+            g: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            statusCode: Int
+        ) {
+            runOnUiThread {
+                val bytes = characteristic.value ?: byteArrayOf()
+                val hex = bytes.joinToString(" ") { "%02X".format(it) }
+                updateStatus(if (statusCode == BluetoothGatt.GATT_SUCCESS)
+                    "READ ${characteristic.uuid}: ${hex.ifBlank { "(data kosong)" }}"
+                else "READ gagal, status: $statusCode")
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(
+            g: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic
+        ) {
+            runOnUiThread {
+                val bytes = characteristic.value ?: byteArrayOf()
+                val hex = bytes.joinToString(" ") { "%02X".format(it) }
+                updateStatus("NOTIFY ${characteristic.uuid}: ${hex.ifBlank { "(data kosong)" }}")
+            }
+        }
+
+        override fun onDescriptorWrite(
+            g: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            statusCode: Int
+        ) {
+            runOnUiThread {
+                updateStatus(if (statusCode == BluetoothGatt.GATT_SUCCESS)
+                    "Notifikasi aktif pada ${descriptor.characteristic.uuid}. Menunggu data…"
+                else "Aktivasi notifikasi gagal, status: $statusCode")
             }
         }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == permissionRequest) {
             if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
-                updateStatus("Izin diberikan. Tekan Pindai Bluetooth.")
+                updateStatus("Izin diberikan. Tekan Pindai BLE.")
             } else updateStatus("Izin Bluetooth diperlukan untuk memindai dan menghubungkan jam.")
         }
     }
 
     override fun onDestroy() {
-        try { scanner?.stopScan(scanCallback) } catch (_: Exception) {}
-        gatt?.close()
-        gatt = null
+        stopScan()
+        disconnect()
         super.onDestroy()
     }
 }
