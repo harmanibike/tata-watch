@@ -12,6 +12,7 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -19,11 +20,15 @@ import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.Button
+import android.app.AlertDialog
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.util.UUID
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -32,6 +37,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var gatt: BluetoothGatt? = null
     private var scanRunning = false
+    private val packetLog = mutableListOf<String>()
     private val scanDurationMs = 15_000L
     private val permissionRequest = 41
     private val cccdUuid = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
@@ -88,6 +94,18 @@ class MainActivity : Activity() {
             text = "Putuskan"
             setOnClickListener { disconnect() }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val logActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        logActions.addView(Button(this).apply {
+            text = "Riwayat paket"
+            setOnClickListener { showPacketLog() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        logActions.addView(Button(this).apply {
+            text = "Bersihkan log"
+            setOnClickListener {
+                packetLog.clear()
+                updateStatus("Riwayat paket dibersihkan.")
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val hint = TextView(this).apply {
             text = "Pilih Aolon GT5 Pro. Ketuk characteristic untuk READ; tekan lama untuk mengaktifkan NOTIFY bila tersedia."
             textSize = 13f
@@ -99,12 +117,40 @@ class MainActivity : Activity() {
         root.addView(title)
         root.addView(status)
         root.addView(actions)
+        root.addView(logActions)
         root.addView(hint)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
     }
 
     private fun updateStatus(message: String) { status.text = message }
+
+    private fun recordPacket(characteristic: BluetoothGattCharacteristic, bytes: ByteArray) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        val hex = bytes.joinToString(" ") { "%02X".format(it) }
+        packetLog.add("$time | ${characteristic.uuid} | ${bytes.size} byte(s)\n$hex")
+        while (packetLog.size > 100) packetLog.removeAt(0)
+        updateStatus("NOTIFY diterima: ${bytes.size} byte • total ${packetLog.size} paket. Buka Riwayat paket untuk melihat HEX.")
+    }
+
+    private fun showPacketLog() {
+        val content = if (packetLog.isEmpty()) "Belum ada paket NOTIFY yang diterima." else packetLog.joinToString("\n\n")
+        AlertDialog.Builder(this)
+            .setTitle("Riwayat paket (${packetLog.size}/100)")
+            .setMessage(content)
+            .setPositiveButton("Bagikan") { _, _ ->
+                if (packetLog.isNotEmpty()) {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Tata Watch - Log BLE Aolon GT5 Pro")
+                        putExtra(Intent.EXTRA_TEXT, content)
+                    }
+                    startActivity(Intent.createChooser(share, "Bagikan log paket"))
+                }
+            }
+            .setNeutralButton("Tutup", null)
+            .show()
+    }
 
     private fun startScan() {
         if (requiredPermissions().any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
@@ -373,9 +419,8 @@ class MainActivity : Activity() {
             characteristic: BluetoothGattCharacteristic
         ) {
             runOnUiThread {
-                val bytes = characteristic.value ?: byteArrayOf()
-                val hex = bytes.joinToString(" ") { "%02X".format(it) }
-                updateStatus("NOTIFY ${characteristic.uuid}: ${hex.ifBlank { "(data kosong)" }}")
+                val bytes = characteristic.value?.copyOf() ?: byteArrayOf()
+                recordPacket(characteristic, bytes)
             }
         }
 
