@@ -1,6 +1,7 @@
 package id.harmanibike.tatawatch
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -15,6 +16,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -214,7 +216,8 @@ class WatchFaceStudioActivity : Activity() {
 
         section(content, "Desain tersimpan")
         content.addView(actionButton("Simpan desain di HP") { saveDesign() })
-        content.addView(actionButton("Pulihkan desain tersimpan") { restoreDesign() })
+        content.addView(actionButton("Buka desain tersimpan") { restoreDesign() })
+        content.addView(actionButton("Hapus desain tersimpan") { deleteSavedDesign() })
         content.addView(actionButton("Kirim ke jam") {
             Toast.makeText(this, "Desain lokal siap. Pengiriman ke Aolon GT5 Pro belum tersedia karena format watch face belum diketahui.", Toast.LENGTH_LONG).show()
         })
@@ -248,31 +251,110 @@ class WatchFaceStudioActivity : Activity() {
     }
 
     private fun saveDesign() {
+        val nameInput = EditText(this).apply {
+            hint = "Contoh: Minimalis Hijau"
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Simpan desain baru")
+            .setMessage("Beri nama untuk desain watch face ini.")
+            .setView(nameInput)
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Simpan") { _, _ ->
+                val name = nameInput.text.toString().trim().ifBlank {
+                    "Desain ${SimpleDateFormat("dd-MM HH:mm", Locale.getDefault()).format(Date())}"
+                }
+                val designs = readDesigns()
+                val snapshot = captureDesign()
+                snapshot.put("name", name)
+                snapshot.put("saved_at", System.currentTimeMillis())
+                designs.put(snapshot)
+                prefs.edit().putString("design_library", designs.toString()).apply()
+                Toast.makeText(this, "Desain '$name' disimpan.", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun captureDesign() = org.json.JSONObject().apply {
         val pos = preview.getPositions()
-        prefs.edit()
-            .putInt("color", selectedColor)
-            .putBoolean("analog", analog)
-            .putBoolean("date", showDate)
-            .putBoolean("seconds", showSeconds)
-            .putFloat("scale", textScale)
-            .putInt("font", selectedFont)
-            .putFloat("time_x", pos[0])
-            .putFloat("time_y", pos[1])
-            .putFloat("date_x", pos[2])
-            .putFloat("date_y", pos[3])
-            .putString("photo_uri", backgroundUri?.toString())
-            .apply()
-        Toast.makeText(this, "Desain dan posisi elemen disimpan di HP.", Toast.LENGTH_SHORT).show()
+        put("color", selectedColor)
+        put("analog", analog)
+        put("date", showDate)
+        put("seconds", showSeconds)
+        put("scale", textScale.toDouble())
+        put("font", selectedFont)
+        put("time_x", pos[0].toDouble())
+        put("time_y", pos[1].toDouble())
+        put("date_x", pos[2].toDouble())
+        put("date_y", pos[3].toDouble())
+        put("photo_uri", backgroundUri?.toString() ?: "")
+    }
+
+    private fun readDesigns(): org.json.JSONArray {
+        return try {
+            org.json.JSONArray(prefs.getString("design_library", "[]"))
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
     }
 
     private fun restoreDesign() {
-        selectedColor = prefs.getInt("color", Color.rgb(72, 214, 190))
-        analog = prefs.getBoolean("analog", false)
-        showDate = prefs.getBoolean("date", true)
-        showSeconds = prefs.getBoolean("seconds", false)
-        textScale = prefs.getFloat("scale", 1f)
-        selectedFont = prefs.getInt("font", 0).coerceIn(fonts.indices)
-        backgroundUri = prefs.getString("photo_uri", null)?.let { Uri.parse(it) }
+        val designs = readDesigns()
+        if (designs.length() == 0) {
+            Toast.makeText(this, "Belum ada desain tersimpan.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = Array(designs.length()) { i ->
+            designs.optJSONObject(i)?.optString("name", "Desain ${i + 1}") ?: "Desain ${i + 1}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Pilih desain")
+            .setItems(names) { _, which ->
+                val item = designs.optJSONObject(which) ?: return@setItems
+                applyDesign(item)
+                Toast.makeText(this, "Desain '${names[which]}' dibuka.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun deleteSavedDesign() {
+        val designs = readDesigns()
+        if (designs.length() == 0) {
+            Toast.makeText(this, "Belum ada desain tersimpan.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = Array(designs.length()) { i ->
+            designs.optJSONObject(i)?.optString("name", "Desain ${i + 1}") ?: "Desain ${i + 1}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Pilih desain untuk dihapus")
+            .setItems(names) { _, which ->
+                AlertDialog.Builder(this)
+                    .setMessage("Hapus desain '${names[which]}'?")
+                    .setNegativeButton("Batal", null)
+                    .setPositiveButton("Hapus") { _, _ ->
+                        val updated = org.json.JSONArray()
+                        for (i in 0 until designs.length()) {
+                            if (i != which) updated.put(designs.getJSONObject(i))
+                        }
+                        prefs.edit().putString("design_library", updated.toString()).apply()
+                        Toast.makeText(this, "Desain dihapus.", Toast.LENGTH_SHORT).show()
+                    }
+                    .show()
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun applyDesign(item: org.json.JSONObject) {
+        selectedColor = item.optInt("color", Color.rgb(72, 214, 190))
+        analog = item.optBoolean("analog", false)
+        showDate = item.optBoolean("date", true)
+        showSeconds = item.optBoolean("seconds", false)
+        textScale = item.optDouble("scale", 1.0).toFloat().coerceIn(0.7f, 1.5f)
+        selectedFont = item.optInt("font", 0).coerceIn(fonts.indices)
+        backgroundUri = item.optString("photo_uri", "").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
         preview.setAccent(selectedColor)
         preview.setAnalog(analog)
         preview.setShowDate(showDate)
@@ -280,13 +362,23 @@ class WatchFaceStudioActivity : Activity() {
         preview.setScale(textScale)
         preview.setFont(fonts[selectedFont])
         preview.setPositions(
-            prefs.getFloat("time_x", 0.5f), prefs.getFloat("time_y", 0.47f),
-            prefs.getFloat("date_x", 0.5f), prefs.getFloat("date_y", 0.65f)
+            item.optDouble("time_x", 0.5).toFloat(),
+            item.optDouble("time_y", 0.47).toFloat(),
+            item.optDouble("date_x", 0.5).toFloat(),
+            item.optDouble("date_y", 0.65).toFloat()
         )
         preview.setPhoto(backgroundUri)
-        colorLabel.text = "Desain tersimpan dipulihkan"
+        colorLabel.text = "Warna desain dipulihkan"
         sizeLabel.text = "Ukuran: ${(textScale * 100).toInt()}%"
-        Toast.makeText(this, "Desain dipulihkan.", Toast.LENGTH_SHORT).show()
+        prefs.edit()
+            .putInt("color", selectedColor)
+            .putBoolean("analog", analog)
+            .putBoolean("date", showDate)
+            .putBoolean("seconds", showSeconds)
+            .putFloat("scale", textScale)
+            .putInt("font", selectedFont)
+            .putString("photo_uri", backgroundUri?.toString())
+            .apply()
     }
 
     private fun section(parent: LinearLayout, title: String) {
